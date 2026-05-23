@@ -1,175 +1,88 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:driver_app/core/constants/app_colors.dart';
 
-/// GO212 Driver App Theme
-/// Cohesive green-based theme matching the GO212 brand identity
 class AppTheme {
   AppTheme._();
 
-  // ── Brand Colors ──────────────────────────────────────────
-  static const Color primaryGreen = Color(0xFF00B764);
-  static const Color primaryGreenDark = Color(0xFF009B52);
-  static const Color primaryGreenLight = Color(0xFF4CD88B);
-  static const Color accentGreen = Color(0xFF00E676);
-
-  // ── Neutrals ──────────────────────────────────────────────
-  static const Color backgroundLight = Color(0xFFF5F7FA);
-  static const Color surfaceWhite = Color(0xFFFFFFFF);
-  static const Color cardBackground = Color(0xFFFFFFFF);
-  static const Color divider = Color(0xFFE8ECF0);
-  static const Color textPrimary = Color(0xFF1A1D26);
-  static const Color textSecondary = Color(0xFF6B7280);
-  static const Color textHint = Color(0xFF9CA3AF);
-
-  // ── Status Colors ─────────────────────────────────────────
-  static const Color statusPending = Color(0xFFFFA726);
-  static const Color statusActive = Color(0xFF42A5F5);
-  static const Color statusCompleted = Color(0xFF66BB6A);
-  static const Color statusRefused = Color(0xFFEF5350);
-
-  // ── Shadows ───────────────────────────────────────────────
-  static List<BoxShadow> get cardShadow => [
-        BoxShadow(
-          color: Colors.black.withOpacity(0.04),
-          blurRadius: 12,
-          offset: const Offset(0, 4),
-        ),
-        BoxShadow(
-          color: Colors.black.withOpacity(0.02),
-          blurRadius: 4,
-          offset: const Offset(0, 2),
-        ),
-      ];
-
-  static List<BoxShadow> get elevatedShadow => [
-        BoxShadow(
-          color: primaryGreen.withOpacity(0.15),
-          blurRadius: 20,
-          offset: const Offset(0, 8),
-        ),
-      ];
-
-  // ── Border Radius ─────────────────────────────────────────
-  static const double radiusSmall = 8.0;
-  static const double radiusMedium = 12.0;
-  static const double radiusLarge = 16.0;
-  static const double radiusXLarge = 24.0;
-
-  // ── Theme Data ────────────────────────────────────────────
-  static ThemeData get lightTheme {
-    return ThemeData(
-      useMaterial3: true,
-      brightness: Brightness.light,
-      primaryColor: primaryGreen,
-      scaffoldBackgroundColor: backgroundLight,
-      fontFamily: 'Inter',
+  static ThemeData get light {
+    final base = ThemeData.light(useMaterial3: true);
+    return base.copyWith(
       colorScheme: ColorScheme.fromSeed(
-        seedColor: primaryGreen,
-        primary: primaryGreen,
-        secondary: accentGreen,
-        surface: surfaceWhite,
-        background: backgroundLight,
-        brightness: Brightness.light,
+        seedColor: AppColors.primary,
+        primary: AppColors.primary,
+        onPrimary: Colors.white,
+        secondary: AppColors.gold,
+        surface: AppColors.surface,
+        background: AppColors.background,
       ),
-      appBarTheme: const AppBarTheme(
+      scaffoldBackgroundColor: AppColors.background,
+      appBarTheme: AppBarTheme(
+        backgroundColor: AppColors.surface,
+        surfaceTintColor: Colors.transparent,
         elevation: 0,
-        centerTitle: true,
-        backgroundColor: Colors.transparent,
-        foregroundColor: textPrimary,
+        scrolledUnderElevation: 0,
         systemOverlayStyle: SystemUiOverlayStyle.dark,
-        titleTextStyle: TextStyle(
-          fontFamily: 'Inter',
+        titleTextStyle: GoogleFonts.outfit(
           fontSize: 18,
           fontWeight: FontWeight.w700,
-          color: textPrimary,
+          color: AppColors.text,
         ),
+        iconTheme: const IconThemeData(color: AppColors.text),
       ),
-      cardTheme: CardThemeData(
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(radiusLarge),
-        ),
-        color: cardBackground,
-      ),
-      elevatedButtonTheme: ElevatedButtonThemeData(
-        style: ElevatedButton.styleFrom(
-          backgroundColor: primaryGreen,
-          foregroundColor: Colors.white,
-          elevation: 0,
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(radiusMedium),
-          ),
-          textStyle: const TextStyle(
-            fontFamily: 'Inter',
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ),
-      outlinedButtonTheme: OutlinedButtonThemeData(
-        style: OutlinedButton.styleFrom(
-          foregroundColor: primaryGreen,
-          side: const BorderSide(color: primaryGreen, width: 1.5),
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(radiusMedium),
-          ),
-          textStyle: const TextStyle(
-            fontFamily: 'Inter',
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
+      textTheme: GoogleFonts.outfitTextTheme(base.textTheme).copyWith(
+        displayLarge: GoogleFonts.outfit(fontSize: 36, fontWeight: FontWeight.w900, color: AppColors.text, height: 1.1),
+        displayMedium: GoogleFonts.outfit(fontSize: 28, fontWeight: FontWeight.w800, color: AppColors.text),
+        displaySmall: GoogleFonts.outfit(fontSize: 22, fontWeight: FontWeight.w700, color: AppColors.text),
+        headlineLarge: GoogleFonts.outfit(fontSize: 20, fontWeight: FontWeight.w700, color: AppColors.text),
+        headlineMedium: GoogleFonts.outfit(fontSize: 18, fontWeight: FontWeight.w600, color: AppColors.text),
+        titleLarge: GoogleFonts.outfit(fontSize: 16, fontWeight: FontWeight.w600, color: AppColors.text),
+        titleMedium: GoogleFonts.outfit(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.text),
+        bodyLarge: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.w400, color: AppColors.text),
+        bodyMedium: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w400, color: AppColors.textSecondary),
+        bodySmall: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w400, color: AppColors.textHint),
+        labelLarge: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.text),
+        labelSmall: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.w600, letterSpacing: 0.5, color: AppColors.textHint),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: backgroundLight,
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(radiusMedium),
-          borderSide: BorderSide.none,
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(radiusMedium),
-          borderSide: const BorderSide(color: divider, width: 1),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(radiusMedium),
-          borderSide: const BorderSide(color: primaryGreen, width: 2),
-        ),
-        errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(radiusMedium),
-          borderSide: const BorderSide(color: statusRefused, width: 1),
-        ),
-        hintStyle: const TextStyle(
-          fontFamily: 'Inter',
-          color: textHint,
-          fontSize: 14,
-        ),
-        labelStyle: const TextStyle(
-          fontFamily: 'Inter',
-          color: textSecondary,
-          fontSize: 14,
+        fillColor: AppColors.sandLight,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: AppColors.divider, width: 1.5)),
+        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: AppColors.primary, width: 2)),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+        labelStyle: GoogleFonts.inter(fontSize: 14, color: AppColors.textSecondary),
+        hintStyle: GoogleFonts.inter(fontSize: 14, color: AppColors.textHint),
+      ),
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: ElevatedButton.styleFrom(
+          backgroundColor: AppColors.primary,
+          foregroundColor: Colors.white,
+          elevation: 0,
+          shadowColor: AppColors.primary.withOpacity(0.3),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          textStyle: GoogleFonts.outfit(fontSize: 16, fontWeight: FontWeight.w700),
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
         ),
       ),
-      bottomNavigationBarTheme: const BottomNavigationBarThemeData(
-        backgroundColor: surfaceWhite,
-        selectedItemColor: primaryGreen,
-        unselectedItemColor: textHint,
+      cardTheme: CardThemeData(
+        color: AppColors.surface,
+        elevation: 0,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        shadowColor: AppColors.text.withOpacity(0.05),
+        surfaceTintColor: Colors.transparent,
+        margin: EdgeInsets.zero,
+      ),
+      dividerTheme: const DividerThemeData(color: AppColors.divider, thickness: 1, space: 0),
+      bottomNavigationBarTheme: BottomNavigationBarThemeData(
+        backgroundColor: AppColors.surface,
+        selectedItemColor: AppColors.primary,
+        unselectedItemColor: AppColors.textHint,
+        elevation: 0,
         type: BottomNavigationBarType.fixed,
-        elevation: 8,
-        selectedLabelStyle: TextStyle(
-          fontFamily: 'Inter',
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-        ),
-        unselectedLabelStyle: TextStyle(
-          fontFamily: 'Inter',
-          fontSize: 12,
-          fontWeight: FontWeight.w400,
-        ),
+        selectedLabelStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700),
+        unselectedLabelStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w500),
       ),
     );
   }

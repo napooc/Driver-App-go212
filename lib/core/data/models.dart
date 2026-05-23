@@ -1,0 +1,62 @@
+import 'package:flutter/material.dart';
+import 'package:driver_app/core/constants/app_colors.dart';
+
+// ── Service Types ──
+enum ServiceType { goRide, goBike, goWash, goSend, goClean }
+
+extension ServiceTypeX on ServiceType {
+  String get label => switch (this) { ServiceType.goRide => 'GoRide', ServiceType.goBike => 'GoBike', ServiceType.goWash => 'GoWash', ServiceType.goSend => 'GoSend', ServiceType.goClean => 'GoClean' };
+  IconData get icon => switch (this) { ServiceType.goRide => Icons.two_wheeler_rounded, ServiceType.goBike => Icons.pedal_bike_rounded, ServiceType.goWash => Icons.water_drop_rounded, ServiceType.goSend => Icons.inventory_2_rounded, ServiceType.goClean => Icons.cleaning_services_rounded };
+  Color get color => switch (this) { ServiceType.goRide => AppColors.goRide, ServiceType.goBike => AppColors.goBike, ServiceType.goWash => AppColors.goWash, ServiceType.goSend => AppColors.goSend, ServiceType.goClean => AppColors.goClean };
+}
+
+// ── Mission Status ──
+enum MissionStatus { pending, active, completed, refused }
+
+extension MissionStatusX on MissionStatus {
+  String get label => switch (this) { MissionStatus.pending => 'En attente', MissionStatus.active => 'En cours', MissionStatus.completed => 'Terminée', MissionStatus.refused => 'Refusée' };
+  Color get color => switch (this) { MissionStatus.pending => AppColors.warning, MissionStatus.active => AppColors.info, MissionStatus.completed => AppColors.success, MissionStatus.refused => AppColors.danger };
+}
+
+// ── Delivery Steps ──
+enum DeliveryStep { accepted, enRoute, arrived, delivered }
+
+extension DeliveryStepX on DeliveryStep {
+  String get label => switch (this) { DeliveryStep.accepted => 'Acceptée', DeliveryStep.enRoute => 'En route', DeliveryStep.arrived => 'Arrivé', DeliveryStep.delivered => 'Livré' };
+  IconData get icon => switch (this) { DeliveryStep.accepted => Icons.check_circle_rounded, DeliveryStep.enRoute => Icons.navigation_rounded, DeliveryStep.arrived => Icons.place_rounded, DeliveryStep.delivered => Icons.verified_rounded };
+  int get stepIndex => switch (this) { DeliveryStep.accepted => 0, DeliveryStep.enRoute => 1, DeliveryStep.arrived => 2, DeliveryStep.delivered => 3 };
+}
+
+// ── Chat Message ──
+class ChatMessage {
+  final String id, text;
+  final bool isFromDriver;
+  final DateTime timestamp;
+  ChatMessage({required this.id, required this.text, required this.isFromDriver, required this.timestamp});
+}
+
+// ── Mission Model ──
+class Mission {
+  final String id;
+  final ServiceType service;
+  final String clientName, clientPhone, pickupAddress, destinationAddress;
+  final DateTime scheduledTime;
+  final double price, distance;
+  int estimatedMinutes;
+  MissionStatus status;
+  DeliveryStep currentStep;
+  List<ChatMessage> chatMessages;
+  DateTime? acceptedAt, enRouteAt;
+
+  Mission({required this.id, required this.service, required this.clientName, required this.clientPhone, required this.pickupAddress, required this.destinationAddress, required this.scheduledTime, required this.price, required this.distance, required this.estimatedMinutes, this.status = MissionStatus.pending, this.currentStep = DeliveryStep.accepted, List<ChatMessage>? chatMessages, this.acceptedAt, this.enRouteAt}) : chatMessages = chatMessages ?? [];
+}
+
+// ── Transaction ──
+class Transaction {
+  final String title;
+  final double amount;
+  final bool isCredit;
+  final DateTime date;
+  final IconData icon;
+  Transaction({required this.title, required this.amount, required this.isCredit, required this.date, required this.icon});
+}
