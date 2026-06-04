@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:driver_app/core/constants/app_colors.dart';
-import 'package:driver_app/core/data/mock_data.dart';
+import 'package:driver_app/core/data/driver_store.dart';
 import 'package:driver_app/core/data/models.dart';
 import 'package:driver_app/features/missions/mission_details_screen.dart';
 import 'package:intl/intl.dart';
@@ -23,7 +23,8 @@ class _HistoryScreenState extends State<HistoryScreen> with SingleTickerProvider
 
   @override
   Widget build(BuildContext context) {
-    final done = MockData.missions.where((m) => m.status == MissionStatus.completed).toList()
+    final done = DriverStore.instance.missions
+        .where((m) => m.status == MissionStatus.completed).toList()
       ..sort((a, b) => b.scheduledTime.compareTo(a.scheduledTime));
     final total = done.fold<double>(0, (s, m) => s + m.price);
 
@@ -66,7 +67,7 @@ class _HistoryScreenState extends State<HistoryScreen> with SingleTickerProvider
                       const SizedBox(width: 10),
                       _HistStat('${total.toStringAsFixed(0)} MAD', 'Gagnés', Icons.payments_rounded),
                       const SizedBox(width: 10),
-                      _HistStat('${MockData.driverRating}★', 'Ma note', Icons.star_rounded),
+                      _HistStat('${DriverStore.instance.driverRating}★', 'Ma note', Icons.star_rounded),
                     ]),
                   ],
                 ),

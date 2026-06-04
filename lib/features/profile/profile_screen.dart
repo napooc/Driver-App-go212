@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:driver_app/core/constants/app_colors.dart';
 import 'package:driver_app/core/constants/app_assets.dart';
-import 'package:driver_app/core/data/mock_data.dart';
+import 'package:driver_app/core/data/driver_store.dart';
 import 'package:driver_app/features/auth/login_screen.dart';
 import 'package:driver_app/features/profile/documents_screen.dart';
 import 'package:driver_app/features/profile/settings_screen.dart';
@@ -73,19 +73,19 @@ class ProfileScreen extends StatelessWidget {
                       )),
                     ]),
                     const SizedBox(height: 14),
-                    Text(MockData.driverFullName, style: GoogleFonts.outfit(fontSize: 22, fontWeight: FontWeight.w800, color: Colors.white)),
+                    Text(DriverStore.instance.driverName ?? '', style: GoogleFonts.outfit(fontSize: 22, fontWeight: FontWeight.w800, color: Colors.white)),
                     const SizedBox(height: 3),
-                    Text(MockData.driverPhone, style: GoogleFonts.inter(fontSize: 13, color: Colors.white.withOpacity(0.75))),
+                    Text(DriverStore.instance.driverPhone ?? '', style: GoogleFonts.inter(fontSize: 13, color: Colors.white.withOpacity(0.75))),
                     const SizedBox(height: 20),
                     // Stats row
                     Row(children: [
-                      _PStat('${MockData.driverRating}', 'Note', Icons.star_rounded),
+                      _PStat('${DriverStore.instance.driverRating}', 'Note', Icons.star_rounded),
                       _Divider(),
-                      _PStat('${MockData.totalTrips}', 'Courses', Icons.motorcycle_rounded),
+                      _PStat('${DriverStore.instance.totalCompleted}', 'Courses', Icons.motorcycle_rounded),
                       _Divider(),
-                      _PStat('${MockData.driverBalance.toStringAsFixed(0)}', 'MAD', Icons.payments_rounded),
+                      _PStat('${DriverStore.instance.totalEarnings.toStringAsFixed(0)}', 'MAD', Icons.payments_rounded),
                       _Divider(),
-                      _PStat('2 ans', 'Ancienneté', Icons.workspace_premium_rounded),
+                      _PStat('Dev', 'Mode', Icons.workspace_premium_rounded),
                     ]),
                   ]),
                 ),
@@ -125,14 +125,14 @@ class ProfileScreen extends StatelessWidget {
     child: Text(t, style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w800, color: AppColors.textHint, letterSpacing: 1.2)));
 
   void _editInfo(BuildContext context) {
-    final nameCtrl = TextEditingController(text: MockData.driverFullName);
-    final phoneCtrl = TextEditingController(text: MockData.driverPhone);
-    final emailCtrl = TextEditingController(text: MockData.driverEmail);
+    final nameCtrl = TextEditingController(text: DriverStore.instance.driverName ?? '');
+    final phoneCtrl = TextEditingController(text: DriverStore.instance.driverPhone ?? '');
+    final emailCtrl = TextEditingController(text: DriverStore.instance.driverEmail ?? '');
     _showSheet(context, 'Informations personnelles', [
       _field('Nom complet', nameCtrl, Icons.person_outline_rounded),
       _field('Téléphone', phoneCtrl, Icons.phone_outlined),
       _field('Email', emailCtrl, Icons.email_outlined),
-    ], () { MockData.driverFullName = nameCtrl.text; MockData.driverPhone = phoneCtrl.text; MockData.driverEmail = emailCtrl.text; });
+    ], () { /* read-only dev account */ });
   }
 
   void _editVehicle(BuildContext context) {

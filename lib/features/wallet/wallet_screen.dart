@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:driver_app/core/constants/app_colors.dart';
-import 'package:driver_app/core/data/mock_data.dart';
+import 'package:driver_app/core/data/driver_store.dart';
 import 'package:driver_app/core/data/models.dart';
 import 'package:intl/intl.dart';
 
@@ -13,6 +13,8 @@ class WalletScreen extends StatefulWidget {
 
 class _WalletScreenState extends State<WalletScreen> {
   bool _showBalance = true;
+  double _balance = 0;
+  final List<Transaction> _txs = [];
 
   void _showRecharge() {
     final ctrl = TextEditingController();
@@ -55,17 +57,17 @@ class _WalletScreenState extends State<WalletScreen> {
           SizedBox(width: double.infinity, height: 54, child: ElevatedButton(
             onPressed: () {
               final amt = double.tryParse(ctrl.text) ?? 0;
-              if (amt > 0) {
-                setState(() {
-                  MockData.driverBalance += amt;
-                  MockData.transactions.insert(0, Transaction(title: 'Recharge compte', amount: amt, isCredit: true, date: DateTime.now(), icon: Icons.add_circle_rounded));
-                });
+                if (amt > 0) {
+                  setState(() {
+                    _balance += amt;
+                    _txs.insert(0, Transaction(title: 'Recharge compte', amount: amt, isCredit: true, date: DateTime.now(), icon: Icons.add_circle_rounded));
+                  });
                 Navigator.pop(ctx);
                 ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                   content: Text('✅ Recharge de ${amt.toStringAsFixed(0)} MAD ajoutée !'),
                   backgroundColor: AppColors.success, behavior: SnackBarBehavior.floating,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))));
-              }
+                }
             },
             child: Text('Confirmer la recharge', style: GoogleFonts.outfit(fontSize: 16, fontWeight: FontWeight.w700, color: Colors.white)),
           )),
@@ -76,7 +78,7 @@ class _WalletScreenState extends State<WalletScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final txs = MockData.transactions;
+    final txs = _txs;
     return Scaffold(
       backgroundColor: AppColors.background,
       body: Column(children: [
@@ -127,16 +129,16 @@ class _WalletScreenState extends State<WalletScreen> {
                     ]),
                     const SizedBox(height: 14),
                     Text(
-                      _showBalance ? '${MockData.driverBalance.toStringAsFixed(2)} MAD' : '•••••• MAD',
+                      _showBalance ? '${_balance.toStringAsFixed(2)} MAD' : '•••••• MAD',
                       style: GoogleFonts.outfit(fontSize: 36, fontWeight: FontWeight.w900, color: AppColors.primary),
                     ),
                     const SizedBox(height: 16),
                     Row(children: [
-                      _WalletMiniStat('${MockData.totalTrips}', 'Courses'),
+                      _WalletMiniStat('${DriverStore.instance.totalCompleted}', 'Courses'),
                       Container(width: 1, height: 28, color: AppColors.divider, margin: const EdgeInsets.symmetric(horizontal: 16)),
-                      _WalletMiniStat('${MockData.driverRating}', 'Note'),
+                      _WalletMiniStat('${DriverStore.instance.driverRating}', 'Note'),
                       Container(width: 1, height: 28, color: AppColors.divider, margin: const EdgeInsets.symmetric(horizontal: 16)),
-                      _WalletMiniStat('Active', 'Statut'),
+                      _WalletMiniStat('Actif', 'Statut'),
                     ]),
                   ]),
                 ),

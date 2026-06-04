@@ -7,7 +7,7 @@ import 'package:driver_app/core/widgets/status_chip.dart';
 import 'package:driver_app/features/missions/mission_tracking_screen.dart';
 import 'package:driver_app/features/chat/chat_screen.dart';
 import 'package:intl/intl.dart';
-import 'package:latlong2/latlong.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 class MissionDetailsScreen extends StatefulWidget {
   final Mission mission;
@@ -54,7 +54,12 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
           SliverAppBar(
             expandedHeight: 220, pinned: true, backgroundColor: Colors.white,
             leading: _backBtn(context),
-            flexibleSpace: FlexibleSpaceBar(background: MapWidget(driverPosition: CasablancaRoutes.ainDiab, destination: CasablancaRoutes.maarif, routePoints: CasablancaRoutes.ainDiabToMaarif, zoom: 13)),
+            flexibleSpace: FlexibleSpaceBar(background: MapWidget(
+              driverPosition: const LatLng(33.5960, -7.6323), // Aïn Diab
+              destination: const LatLng(33.5731, -7.6414),    // Maârif
+              routePoints: const [],                           // route will load live
+              zoom: 13,
+            )),
           ),
           SliverToBoxAdapter(
             child: Padding(

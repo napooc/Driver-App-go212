@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:driver_app/core/constants/app_colors.dart';
-import 'package:driver_app/core/data/mock_data.dart';
 import 'package:driver_app/core/data/models.dart';
 
 class ChatScreen extends StatefulWidget {
@@ -107,7 +106,13 @@ class _ChatScreenState extends State<ChatScreen> {
             child: ListView(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 14),
-              children: MockData.quickReplies.map((r) => GestureDetector(
+              children: const [
+                'J\'arrive bientôt 🚗',
+                'Sur place ! 📍',
+                'Lavage terminé ✅',
+                'Clés rendues 🔑',
+                'Merci ! 🙏',
+              ].map((r) => GestureDetector(
                 onTap: () => _send(r),
                 child: Container(
                   margin: const EdgeInsets.only(right: 8),

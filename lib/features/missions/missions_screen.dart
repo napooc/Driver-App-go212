@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:driver_app/core/constants/app_colors.dart';
-import 'package:driver_app/core/data/mock_data.dart';
+import 'package:driver_app/core/data/driver_store.dart';
 import 'package:driver_app/core/data/models.dart';
 import 'package:driver_app/core/widgets/mission_card.dart';
 import 'package:driver_app/features/missions/mission_details_screen.dart';
@@ -23,9 +23,10 @@ class _MissionsScreenState extends State<MissionsScreen> with SingleTickerProvid
 
   @override
   Widget build(BuildContext context) {
-    final pending = MockData.missions.where((m) => m.status == MissionStatus.pending).toList();
-    final active = MockData.missions.where((m) => m.status == MissionStatus.active).toList();
-    final all = MockData.missions.where((m) => m.status != MissionStatus.completed).toList();
+    final store = DriverStore.instance;
+    final pending = store.missions.where((m) => m.status == MissionStatus.pending).toList();
+    final active = store.missions.where((m) => m.status == MissionStatus.active).toList();
+    final all = store.missions.where((m) => m.status != MissionStatus.completed).toList();
 
     return Scaffold(
       backgroundColor: AppColors.background,

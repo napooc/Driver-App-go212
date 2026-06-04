@@ -4,7 +4,14 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:driver_app/core/constants/app_colors.dart';
 import 'package:driver_app/core/constants/app_assets.dart';
 import 'package:driver_app/features/menu/driver_menu_screen.dart';
+import 'package:driver_app/core/data/driver_store.dart';
+import 'package:driver_app/core/services/driver_socket_service.dart';
+import 'package:http/http.dart' as http;
+import 'dart:convert';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter/foundation.dart';
 import 'dart:math' as math;
+import 'package:driver_app/core/config/app_config.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -14,8 +21,8 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStateMixin {
   final _formKey = GlobalKey<FormState>();
-  final _userCtrl = TextEditingController(text: 'driver.go212');
-  final _passCtrl = TextEditingController(text: '••••••••');
+  final _userCtrl = TextEditingController(text: '+212612345678');
+  final _passCtrl = TextEditingController(text: '12345678');
   bool _obscure = true, _loading = false, _remember = true;
   late AnimationController _animCtrl;
   late Animation<double> _fade;
@@ -37,13 +44,76 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
   Future<void> _login() async {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _loading = true);
-    await Future.delayed(const Duration(milliseconds: 1600));
-    if (!mounted) return;
-    Navigator.of(context).pushReplacement(PageRouteBuilder(
-      pageBuilder: (_, __, ___) => const DriverMenuScreen(),
-      transitionsBuilder: (_, a, __, c) => FadeTransition(opacity: a, child: c),
-      transitionDuration: const Duration(milliseconds: 500),
-    ));
+
+    try {
+      final baseUrl = AppConfig.baseUrl;
+      final res = await http.post(
+        Uri.parse('$baseUrl/api/v1/auth/driver/login'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'phone': _userCtrl.text.trim(),
+          'password': _passCtrl.text,
+        }),
+      ).timeout(const Duration(seconds: 10));
+
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body)['data'];
+        
+        // Save token
+        const storage = FlutterSecureStorage();
+        await storage.write(key: 'access_token', value: data['access_token']);
+        await storage.write(key: 'refresh_token', value: data['refresh_token']);
+        
+        // Update store
+        final user = data['user'];
+        DriverStore.instance.setDriverInfo(
+          id: user['id'],
+          name: user['name'] ?? 'Driver',
+          phone: user['phone'],
+        );
+
+        // Request GPS permission immediately on first login
+        await DriverSocketService.instance.requestLocationPermission();
+
+        // ── CRITICAL: Connect socket IMMEDIATELY after login ──
+        // Must call connectDashboard with the real driverId before navigating
+        // so the driver room is joined before admin can assign any booking
+        await DriverSocketService.instance.connectDashboard(user['id'].toString());
+
+        if (!mounted) return;
+        Navigator.of(context).pushReplacement(PageRouteBuilder(
+          pageBuilder: (_, __, ___) => const DriverMenuScreen(),
+          transitionsBuilder: (_, a, __, c) => FadeTransition(opacity: a, child: c),
+          transitionDuration: const Duration(milliseconds: 500),
+        ));
+      } else {
+        final err = jsonDecode(res.body)['message'] ?? 'Erreur de connexion';
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err), backgroundColor: Colors.red));
+      }
+    } catch (e) {
+      if (!mounted) return;
+      final msg = e.toString();
+      String userMsg;
+      if (msg.contains('Failed host lookup') || msg.contains('No address associated') || msg.contains('SocketException')) {
+        userMsg = '📵 Pas de connexion internet. Activez le WiFi ou les données mobiles.';
+      } else if (msg.contains('TimeoutException') || msg.contains('timed out')) {
+        userMsg = '⏱ Le serveur met trop de temps à répondre. Réessayez.';
+      } else if (msg.contains('Connection refused') || msg.contains('Connection reset')) {
+        userMsg = '🔴 Serveur indisponible. Réessayez dans quelques instants.';
+      } else {
+        userMsg = 'Erreur de réseau. Vérifiez votre connexion internet.';
+      }
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(userMsg),
+        backgroundColor: Colors.red.shade700,
+        duration: const Duration(seconds: 5),
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   @override
@@ -114,14 +184,14 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                                 const SizedBox(height: 32),
 
                                 // Username
-                                _buildLabel('Identifiant Driver'),
+                                _buildLabel('Téléphone'),
                                 const SizedBox(height: 8),
                                 TextFormField(
                                   controller: _userCtrl, textInputAction: TextInputAction.next,
                                   style: GoogleFonts.inter(fontWeight: FontWeight.w500, color: AppColors.text),
                                   decoration: InputDecoration(
-                                    hintText: 'driver.go212',
-                                    prefixIcon: const Icon(Icons.badge_outlined, color: AppColors.primary, size: 22),
+                                    hintText: '+212600000000',
+                                    prefixIcon: const Icon(Icons.phone_outlined, color: AppColors.primary, size: 22),
                                   ),
                                   validator: (v) => v == null || v.trim().isEmpty ? 'Requis' : null,
                                 ),

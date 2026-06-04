@@ -1,56 +1,347 @@
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
-import 'package:latlong2/latlong.dart';
+import 'package:flutter/foundation.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
+// flutter_map used as web-only fallback
+import 'package:flutter_map/flutter_map.dart' as fm;
+import 'package:latlong2/latlong.dart' as ll;
 import 'package:driver_app/core/constants/app_colors.dart';
 
-class MapWidget extends StatelessWidget {
+/// GO212 Map Widget
+/// - Mobile (Android/iOS): Google Maps with premium custom markers
+/// - Web (dev only): flutter_map fallback with OpenStreetMap tiles
+class MapWidget extends StatefulWidget {
   final LatLng? driverPosition;
   final LatLng? destination;
-  final List<LatLng>? routePoints;
+  final List<LatLng> routePoints;
   final double zoom;
   final bool showControls;
+  final void Function(GoogleMapController)? onMapCreated;
 
-  const MapWidget({super.key, this.driverPosition, this.destination, this.routePoints, this.zoom = 14.0, this.showControls = false});
+  const MapWidget({
+    super.key,
+    this.driverPosition,
+    this.destination,
+    this.routePoints = const [],
+    this.zoom = 14.0,
+    this.showControls = false,
+    this.onMapCreated,
+  });
+
+  @override
+  State<MapWidget> createState() => _MapWidgetState();
+}
+
+class _MapWidgetState extends State<MapWidget> {
+  GoogleMapController? _ctrl;
+  BitmapDescriptor? _driverIcon;
+  BitmapDescriptor? _destIcon;
+
+  static const _casablanca = LatLng(33.5731, -7.5898);
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCustomMarkers();
+  }
+
+  @override
+  void didUpdateWidget(MapWidget old) {
+    super.didUpdateWidget(old);
+    if (_ctrl != null &&
+        widget.driverPosition != null &&
+        widget.driverPosition != old.driverPosition) {
+      _ctrl!.animateCamera(CameraUpdate.newLatLng(widget.driverPosition!));
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl?.dispose();
+    super.dispose();
+  }
+
+  /// Builds a premium circular marker bitmap via Canvas
+  Future<BitmapDescriptor> _makeMarker({
+    required Color bg,
+    required Color iconColor,
+    required IconData icon,
+    double size = 80,
+  }) async {
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    final r = size / 2;
+    final paint = Paint()..color = bg;
+
+    // Outer shadow ring
+    canvas.drawCircle(
+      Offset(r, r + 3),
+      r * 0.88,
+      Paint()..color = bg.withOpacity(0.28)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
+    );
+    // Solid circle
+    canvas.drawCircle(Offset(r, r), r * 0.82, paint);
+    // White border
+    canvas.drawCircle(
+      Offset(r, r),
+      r * 0.82,
+      Paint()
+        ..color = Colors.white
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3,
+    );
+
+    // Icon via TextPainter
+    final tp = TextPainter(textDirection: TextDirection.ltr);
+    tp.text = TextSpan(
+      text: String.fromCharCode(icon.codePoint),
+      style: TextStyle(
+        fontSize: size * 0.38,
+        fontFamily: icon.fontFamily,
+        package: icon.fontPackage,
+        color: iconColor,
+      ),
+    );
+    tp.layout();
+    tp.paint(canvas, Offset(r - tp.width / 2, r - tp.height / 2));
+
+    final picture = recorder.endRecording();
+    final img = await picture.toImage(size.toInt(), (size + 6).toInt());
+    final bytes = await img.toByteData(format: ui.ImageByteFormat.png);
+    return BitmapDescriptor.bytes(bytes!.buffer.asUint8List(), width: size * 0.55);
+  }
+
+  Future<void> _loadCustomMarkers() async {
+    if (kIsWeb) return; // web uses flutter_map custom widgets
+    final driver = await _makeMarker(
+      bg: AppColors.primary,
+      iconColor: Colors.white,
+      icon: Icons.navigation_rounded,
+      size: 88,
+    );
+    final dest = await _makeMarker(
+      bg: AppColors.danger,
+      iconColor: Colors.white,
+      icon: Icons.person_pin_circle_rounded,
+      size: 88,
+    );
+    if (mounted) setState(() { _driverIcon = driver; _destIcon = dest; });
+  }
 
   @override
   Widget build(BuildContext context) {
-    final center = driverPosition ?? const LatLng(33.5731, -7.5898); // Casablanca
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(20),
-      child: FlutterMap(
-        options: MapOptions(initialCenter: center, initialZoom: zoom, interactionOptions: InteractionOptions(flags: showControls ? InteractiveFlag.all : InteractiveFlag.none)),
+    final center = widget.driverPosition ?? widget.destination ?? _casablanca;
+
+    if (kIsWeb) {
+      // ── Web fallback: flutter_map ─────────────────────────────
+      final llCenter = ll.LatLng(center.latitude, center.longitude);
+      return fm.FlutterMap(
+        options: fm.MapOptions(
+          initialCenter: llCenter,
+          initialZoom: widget.zoom,
+          interactionOptions: fm.InteractionOptions(
+            flags: widget.showControls
+                ? fm.InteractiveFlag.all
+                : fm.InteractiveFlag.none,
+          ),
+        ),
         children: [
-          TileLayer(urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', userAgentPackageName: 'ma.go212.driver'),
-          if (routePoints != null && routePoints!.length >= 2)
-            PolylineLayer(polylines: [
-              Polyline(points: routePoints!, strokeWidth: 5, color: AppColors.info, borderStrokeWidth: 2, borderColor: AppColors.info.withOpacity(0.3)),
+          fm.TileLayer(
+            urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+            userAgentPackageName: 'ma.go212.driver',
+          ),
+          if (widget.routePoints.isNotEmpty)
+            fm.PolylineLayer(polylines: [
+              fm.Polyline(
+                points: widget.routePoints
+                    .map((p) => ll.LatLng(p.latitude, p.longitude))
+                    .toList(),
+                strokeWidth: 5,
+                color: AppColors.info,
+                borderStrokeWidth: 2,
+                borderColor: AppColors.info.withOpacity(0.3),
+              ),
             ]),
-          MarkerLayer(markers: [
-            if (driverPosition != null)
-              Marker(point: driverPosition!, width: 44, height: 44, child: Container(
-                decoration: BoxDecoration(color: AppColors.primary, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 3), boxShadow: [BoxShadow(color: AppColors.primary.withOpacity(0.3), blurRadius: 12, offset: const Offset(0, 4))]),
-                child: const Icon(Icons.navigation_rounded, color: Colors.white, size: 20),
-              )),
-            if (destination != null)
-              Marker(point: destination!, width: 40, height: 40, child: Container(
-                decoration: BoxDecoration(color: AppColors.danger, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 3), boxShadow: [BoxShadow(color: AppColors.danger.withOpacity(0.3), blurRadius: 12)]),
-                child: const Icon(Icons.place_rounded, color: Colors.white, size: 18),
-              )),
+          fm.MarkerLayer(markers: [
+            if (widget.driverPosition != null)
+              fm.Marker(
+                point: ll.LatLng(widget.driverPosition!.latitude,
+                    widget.driverPosition!.longitude),
+                width: 56,
+                height: 64,
+                child: _WebDriverMarker(),
+              ),
+            if (widget.destination != null)
+              fm.Marker(
+                point: ll.LatLng(widget.destination!.latitude,
+                    widget.destination!.longitude),
+                width: 44,
+                height: 44,
+                child: _WebDestMarker(),
+              ),
           ]),
         ],
+      );
+    }
+
+    // ── Mobile: Google Maps ────────────────────────────────────
+    final Set<Marker> markers = {};
+    if (widget.driverPosition != null) {
+      markers.add(Marker(
+        markerId: const MarkerId('driver'),
+        position: widget.driverPosition!,
+        icon: _driverIcon ?? BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueGreen),
+        anchor: const Offset(0.5, 0.5),
+        zIndex: 2,
+        consumeTapEvents: false,
+      ));
+    }
+    if (widget.destination != null) {
+      markers.add(Marker(
+        markerId: const MarkerId('destination'),
+        position: widget.destination!,
+        icon: _destIcon ?? BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueRed),
+        anchor: const Offset(0.5, 0.5),
+        infoWindow: const InfoWindow(title: 'Client'),
+        zIndex: 1,
+      ));
+    }
+
+    final Set<Polyline> polylines = {};
+    if (widget.routePoints.isNotEmpty) {
+      // Glow underline
+      polylines.add(Polyline(
+        polylineId: const PolylineId('route_glow'),
+        points: widget.routePoints,
+        color: AppColors.info.withOpacity(0.25),
+        width: 12,
+      ));
+      // Main route
+      polylines.add(Polyline(
+        polylineId: const PolylineId('route'),
+        points: widget.routePoints,
+        color: AppColors.info,
+        width: 5,
+        patterns: const [],
+        startCap: Cap.roundCap,
+        endCap: Cap.roundCap,
+      ));
+    }
+
+    final map = GoogleMap(
+      initialCameraPosition: CameraPosition(
+        target: center,
+        zoom: widget.zoom,
       ),
+      markers: markers,
+      polylines: polylines,
+      myLocationEnabled: false,      // custom marker is the sole indicator
+      myLocationButtonEnabled: false,
+      zoomControlsEnabled: false,
+      mapToolbarEnabled: false,
+      compassEnabled: widget.showControls,
+      onMapCreated: (ctrl) {
+        _ctrl = ctrl;
+        widget.onMapCreated?.call(ctrl);
+      },
+      style: _darkMapStyle,
     );
+
+    // When no confirmed GPS yet, overlay a subtle pill so the driver
+    // knows the app is acquiring their position.
+    if (widget.driverPosition == null) {
+      return Stack(children: [
+        map,
+        Positioned(
+          bottom: 80, left: 0, right: 0,
+          child: Center(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFF1E293B).withOpacity(0.88),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                SizedBox(
+                  width: 14, height: 14,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    valueColor: AlwaysStoppedAnimation(Color(0xFF00FF88)),
+                  ),
+                ),
+                SizedBox(width: 8),
+                Text(
+                  'Acquisition GPS...',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    fontFamily: 'Inter',
+                  ),
+                ),
+              ]),
+            ),
+          ),
+        ),
+      ]);
+    }
+
+    return map;
   }
 }
 
-// Route simulation for Casablanca
-class CasablancaRoutes {
-  static const LatLng ainDiab = LatLng(33.5884, -7.6617);
-  static const LatLng maarif = LatLng(33.5750, -7.6300);
-  static const LatLng gareCasa = LatLng(33.5890, -7.5891);
-  static const LatLng sidiMaarouf = LatLng(33.5350, -7.6350);
-  static const LatLng hassanII = LatLng(33.6085, -7.6326);
-
-  static List<LatLng> ainDiabToMaarif = [ainDiab, const LatLng(33.5860, -7.6550), const LatLng(33.5830, -7.6480), const LatLng(33.5800, -7.6400), const LatLng(33.5780, -7.6350), maarif];
-  static List<LatLng> gareToSidiMaarouf = [gareCasa, const LatLng(33.5800, -7.5950), const LatLng(33.5700, -7.6050), const LatLng(33.5550, -7.6200), sidiMaarouf];
+// ── Web marker widgets ──────────────────────────────────────────
+class _WebDriverMarker extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Container(
+        width: 48, height: 48,
+        decoration: BoxDecoration(
+          color: AppColors.primary,
+          shape: BoxShape.circle,
+          border: Border.all(color: Colors.white, width: 3),
+          boxShadow: [
+            BoxShadow(color: AppColors.primary.withOpacity(0.4),
+                blurRadius: 14, offset: const Offset(0, 4)),
+          ],
+        ),
+        child: const Icon(Icons.navigation_rounded,
+            color: Colors.white, size: 24),
+      ),
+      // Pin tail
+      Container(width: 3, height: 8, color: AppColors.primary),
+    ],
+  );
 }
+
+class _WebDestMarker extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 40, height: 40,
+    decoration: BoxDecoration(
+      color: AppColors.danger,
+      shape: BoxShape.circle,
+      border: Border.all(color: Colors.white, width: 3),
+      boxShadow: [
+        BoxShadow(color: AppColors.danger.withOpacity(0.3),
+            blurRadius: 12),
+      ],
+    ),
+    child: const Icon(Icons.person_pin_circle_rounded,
+        color: Colors.white, size: 20),
+  );
+}
+
+// ── Dark Google Maps style ─────────────────────────────────────
+const String _darkMapStyle = '''[
+  {"elementType":"geometry","stylers":[{"color":"#1d2c4d"}]},
+  {"elementType":"labels.text.fill","stylers":[{"color":"#8ec3b9"}]},
+  {"elementType":"labels.text.stroke","stylers":[{"color":"#1a3646"}]},
+  {"featureType":"road","elementType":"geometry","stylers":[{"color":"#304a7d"}]},
+  {"featureType":"road","elementType":"labels.text.fill","stylers":[{"color":"#98a5be"}]},
+  {"featureType":"water","elementType":"geometry","stylers":[{"color":"#0e1626"}]},
+  {"featureType":"poi","stylers":[{"visibility":"off"}]},
+  {"featureType":"transit","stylers":[{"visibility":"off"}]}
+]''';

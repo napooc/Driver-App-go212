@@ -47,8 +47,10 @@ class Mission {
   DeliveryStep currentStep;
   List<ChatMessage> chatMessages;
   DateTime? acceptedAt, enRouteAt;
+  // Real client GPS — set when socket delivers client_location event
+  double? clientLat, clientLng;
 
-  Mission({required this.id, required this.service, required this.clientName, required this.clientPhone, required this.pickupAddress, required this.destinationAddress, required this.scheduledTime, required this.price, required this.distance, required this.estimatedMinutes, this.status = MissionStatus.pending, this.currentStep = DeliveryStep.accepted, List<ChatMessage>? chatMessages, this.acceptedAt, this.enRouteAt}) : chatMessages = chatMessages ?? [];
+  Mission({required this.id, required this.service, required this.clientName, required this.clientPhone, required this.pickupAddress, required this.destinationAddress, required this.scheduledTime, required this.price, required this.distance, required this.estimatedMinutes, this.status = MissionStatus.pending, this.currentStep = DeliveryStep.accepted, List<ChatMessage>? chatMessages, this.acceptedAt, this.enRouteAt, this.clientLat, this.clientLng}) : chatMessages = chatMessages ?? [];
 }
 
 // ── Transaction ──
