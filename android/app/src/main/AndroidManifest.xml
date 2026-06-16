@@ -19,7 +19,18 @@
         <!-- Google Maps API Key -->
         <meta-data
             android:name="com.google.android.geo.API_KEY"
-            android:value="AIzaSyBZWoDVsUQ8IWQ7si8IQciJye996CLE-Vw"/>
+            android:value="AIzaSyBe7PFZQRt3aPieIUzolQsIsapQzwBYNZU"/>
+
+        <!-- ── FCM: force white monochrome icon for ALL system notifications ── -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_notification"/>
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_color"
+            android:resource="@color/notification_color"/>
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="go212_bookings"/>
         <activity
             android:name=".MainActivity"
             android:exported="true"

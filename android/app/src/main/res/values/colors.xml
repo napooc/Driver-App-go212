@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#003D1C</color>
-    <color name="go212_green">#003D1C</color>
+    <color name="notification_color">#00E5B0</color>
 </resources>

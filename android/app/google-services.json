@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1011149842663",
+    "project_id": "go212-64c8e",
+    "storage_bucket": "go212-64c8e.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1011149842663:android:c02cb31957580e5b785a42",
+        "android_client_info": {
+          "package_name": "com.example.drivera"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBu6cf_9EghpzoY3D1qTuo6T-UdYwber9o"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

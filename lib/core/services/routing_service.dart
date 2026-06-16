@@ -9,7 +9,7 @@ class RoutingService {
   RoutingService._();
   static final instance = RoutingService._();
 
-  static const _apiKey = 'AIzaSyAC457KIjl110ChwPDLTkf6g51ALFl875M';
+  static const _apiKey = 'AIzaSyBe7PFZQRt3aPieIUzolQsIsapQzwBYNZU';
 
   /// Fetch driving route → decoded polyline points.
   Future<List<LatLng>> fetchRoute(LatLng origin, LatLng destination) async {
@@ -29,7 +29,10 @@ class RoutingService {
         '&language=fr'
         '&key=$_apiKey',
       );
-      final res = await http.get(url).timeout(const Duration(seconds: 10));
+      final res = await http.get(url, headers: {
+        'X-Android-Package': 'com.go212.drivera',
+        'X-Android-Cert': '16:0E:D2:1C:98:E8:A5:76:C8:A7:FE:FB:B0:77:82:B1:12:43:DE:88',
+      }).timeout(const Duration(seconds: 10));
       if (res.statusCode != 200) {
         if (kDebugMode) debugPrint('❌ Directions API ${res.statusCode}');
         return RouteResult.empty();

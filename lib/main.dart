@@ -17,6 +17,8 @@ import 'package:driver_app/core/config/app_config.dart';
 import 'package:driver_app/core/theme/app_theme.dart';
 import 'package:driver_app/features/splash/splash_screen.dart';
 import 'package:driver_app/features/missions/mission_tracking_screen.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 
 /// Root navigator key — shows modals on ANY screen
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
@@ -27,6 +29,43 @@ final FlutterLocalNotificationsPlugin _notifPlugin =
 
 /// Pending notification payload when app cold-started from a tapped notification
 Map<String, dynamic>? _pendingNotificationData;
+
+// ─────────────────────────────────────────────────────────────────────────────
+// FCM BACKGROUND HANDLER (runs when app is KILLED and FCM data message arrives)
+// Must be top-level function and annotated with @pragma
+// ─────────────────────────────────────────────────────────────────────────────
+@pragma('vm:entry-point')
+Future<void> _firebaseBackgroundHandler(RemoteMessage message) async {
+  await Firebase.initializeApp();
+  final title = message.data['title'] ?? 'GO212 Driver';
+  final body  = message.data['body']  ?? 'Nouvelle commande assignée';
+  if (body.isEmpty) return;
+
+  final plugin = FlutterLocalNotificationsPlugin();
+  const androidInit = AndroidInitializationSettings('ic_notification');
+  await plugin.initialize(const InitializationSettings(android: androidInit));
+
+  await plugin.show(
+    DateTime.now().millisecondsSinceEpoch % 2147483647,
+    title,
+    body,
+    const NotificationDetails(
+      android: AndroidNotificationDetails(
+        'go212_bookings',
+        'Commandes GO212',
+        channelDescription: 'Nouvelles commandes assignées au chauffeur',
+        importance: Importance.max,
+        priority: Priority.high,
+        fullScreenIntent: true,
+        icon: 'ic_notification',
+        largeIcon: DrawableResourceAndroidBitmap('go212_splash'),
+        color: Color(0xFF007832),
+        enableVibration: true,
+        playSound: true,
+      ),
+    ),
+  );
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // BACKGROUND TASK (runs even when app is KILLED)
@@ -367,17 +406,45 @@ void onStart(ServiceInstance service) async {
 // ─────────────────────────────────────────────────────────────────────────────
 // MAIN
 // ─────────────────────────────────────────────────────────────────────────────
+// ── FCM token registration helper ─────────────────────────────────────────
+Future<void> _registerFcmToken() async {
+  try {
+    final token = await FirebaseMessaging.instance.getToken();
+    if (token == null) return;
+    const storage = FlutterSecureStorage();
+    final accessToken = await storage.read(key: 'access_token');
+    await http.post(
+      Uri.parse('${AppConfig.baseUrl}/api/v1/notifications/register-token'),
+      headers: {
+        'Content-Type': 'application/json',
+        if (accessToken != null) 'Authorization': 'Bearer $accessToken',
+      },
+      body: jsonEncode({
+        'token': token,
+        'platform': 'android',
+        'app': 'driver',
+      }),
+    );
+    print('✅ Driver FCM token registered: ${token.substring(0, 20)}...');
+  } catch (e) {
+    print('⚠️  Driver FCM token registration failed: $e');
+  }
+}
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting('fr_FR', null);
   SystemChrome.setPreferredOrientations(
       [DeviceOrientation.portraitUp, DeviceOrientation.portraitDown]);
 
+  // ── Firebase: must init before runApp, background handler must be registered first
+  await Firebase.initializeApp();
+  FirebaseMessaging.onBackgroundMessage(_firebaseBackgroundHandler);
+
   await _initNotifications();
   await initializeService();
 
   // Register background task (fires every 15 min even when app is killed)
-
   await Workmanager().initialize(callbackDispatcher, isInDebugMode: false);
   await Workmanager().registerPeriodicTask(
     'go212-booking-check',
@@ -395,6 +462,12 @@ void main() async {
   };
 
   runApp(const Go212DriverApp());
+
+  // Register FCM token after app starts (non-blocking)
+  Future.microtask(_registerFcmToken);
+
+  // Refresh token when it rotates
+  FirebaseMessaging.instance.onTokenRefresh.listen((_) => _registerFcmToken());
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
