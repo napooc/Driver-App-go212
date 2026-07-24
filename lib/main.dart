@@ -455,10 +455,18 @@ void main() async {
   );
 
   // Global foreground/background socket callback
-  DriverSocketService.onBookingAssignedGlobal = (data) async {
+  DriverSocketService.onBookingAssignedGlobal = (data) {
     HapticFeedback.heavyImpact();
-    await _showBookingNotification(data);
+    
+    // Show modal immediately so UI is 0s delay
     _showBookingModal(data);
+    
+    // Try to show notification, don't let it crash the modal
+    try {
+      _showBookingNotification(data);
+    } catch (e) {
+      debugPrint('Notification error: $e');
+    }
   };
 
   runApp(const Go212DriverApp());

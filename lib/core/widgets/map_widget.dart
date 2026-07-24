@@ -108,7 +108,7 @@ class _MapWidgetState extends State<MapWidget> {
     final picture = recorder.endRecording();
     final img = await picture.toImage(size.toInt(), (size + 6).toInt());
     final bytes = await img.toByteData(format: ui.ImageByteFormat.png);
-    return BitmapDescriptor.bytes(bytes!.buffer.asUint8List(), width: size * 0.55);
+    return BitmapDescriptor.fromBytes(bytes!.buffer.asUint8List());
   }
 
   Future<void> _loadCustomMarkers() async {
@@ -117,13 +117,13 @@ class _MapWidgetState extends State<MapWidget> {
       bg: AppColors.primary,
       iconColor: Colors.white,
       icon: Icons.navigation_rounded,
-      size: 88,
+      size: 48,
     );
     final dest = await _makeMarker(
       bg: AppColors.danger,
       iconColor: Colors.white,
       icon: Icons.person_pin_circle_rounded,
-      size: 88,
+      size: 48,
     );
     if (mounted) setState(() { _driverIcon = driver; _destIcon = dest; });
   }

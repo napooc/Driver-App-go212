@@ -36,8 +36,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   String get _driverName => DriverStore.instance.driverName ?? 'Chauffeur';
   String get _driverId   => DriverStore.instance.driverId ?? '';
 
-  // ── Real mission list — populated from socket events only ────
-  final List<Mission> _missions = [];
+  // ── Real mission list — populated from socket events and API ────
   double _totalEarnings = 0;
 
   final _socket = DriverSocketService.instance;
@@ -51,26 +50,29 @@ class _DashboardScreenState extends State<DashboardScreen>
 
     _startRealGps();
     _fetchActiveMissions();
+
+    DriverStore.instance.addListener(_onStoreChanged);
+
     // Socket is now connected in MainShell — just wire status updates here
     _socket.onBookingStatusUpdate = (bookingId, status) {
       if (!mounted) return;
-      setState(() {
-        if (status == 'completed' || status == 'cancelled') {
-          _missions.removeWhere((m) => m.id == bookingId);
-        } else {
-          final idx = _missions.indexWhere((m) => m.id == bookingId);
-          if (idx != -1) {
-            _missions[idx].currentStep = status == 'enroute'
-                ? DeliveryStep.enRoute
-                : status == 'surplace'
-                    ? DeliveryStep.arrived
-                    : status == 'washing'
-                        ? DeliveryStep.delivered
-                        : _missions[idx].currentStep;
-          }
-        }
-      });
+      if (status == 'completed' || status == 'cancelled') {
+        DriverStore.instance.removeMission(bookingId);
+      } else {
+        DeliveryStep step = status == 'enroute'
+            ? DeliveryStep.enRoute
+            : status == 'surplace'
+                ? DeliveryStep.arrived
+                : status == 'washing'
+                    ? DeliveryStep.delivered
+                    : DeliveryStep.accepted;
+        DriverStore.instance.updateMissionStatus(bookingId, MissionStatus.active, step);
+      }
     };
+  }
+
+  void _onStoreChanged() {
+    if (mounted) setState(() {});
   }
 
   Future<void> _fetchActiveMissions() async {
@@ -116,10 +118,6 @@ class _DashboardScreenState extends State<DashboardScreen>
                                : b['status'] == 'washing' ? DeliveryStep.arrived 
                                : DeliveryStep.accepted,
                 );
-                setState(() {
-                  _missions.removeWhere((m) => m.id == newMission.id);
-                  _missions.insert(0, newMission);
-                });
                 DriverStore.instance.addMission(newMission);
             }
           }
@@ -132,6 +130,7 @@ class _DashboardScreenState extends State<DashboardScreen>
 
   @override
   void dispose() {
+    DriverStore.instance.removeListener(_onStoreChanged);
     _pulseCtrl.dispose();
     _gpsStream?.cancel();
     super.dispose();
@@ -237,8 +236,6 @@ class _DashboardScreenState extends State<DashboardScreen>
     );
 
     setState(() {
-      _missions.removeWhere((m) => m.status == MissionStatus.active);
-      _missions.insert(0, newMission);
       _totalEarnings += price;
     });
 
@@ -256,9 +253,10 @@ class _DashboardScreenState extends State<DashboardScreen>
 
   @override
   Widget build(BuildContext context) {
-    final active    = _missions.where((m) => m.status == MissionStatus.active).toList();
-    final pending   = _missions.where((m) => m.status == MissionStatus.pending).toList();
-    final completed = _missions.where((m) => m.status == MissionStatus.completed).toList();
+    final storeMissions = DriverStore.instance.missions;
+    final active    = storeMissions.where((m) => m.status == MissionStatus.active).toList();
+    final pending   = storeMissions.where((m) => m.status == MissionStatus.pending).toList();
+    final completed = storeMissions.where((m) => m.status == MissionStatus.completed).toList();
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.dark,

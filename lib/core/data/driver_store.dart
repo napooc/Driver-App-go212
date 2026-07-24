@@ -1,8 +1,10 @@
 import 'package:driver_app/core/data/models.dart';
 
+import 'package:flutter/foundation.dart';
+
 /// Global in-memory store for the single dev driver session.
 /// Populated only by real socket events — no hardcoded mock data.
-class DriverStore {
+class DriverStore extends ChangeNotifier {
   DriverStore._();
   static final instance = DriverStore._();
 
@@ -23,6 +25,7 @@ class DriverStore {
     driverName = name;
     driverPhone = phone;
     driverEmail = email;
+    notifyListeners();
   }
 
   // ── Mission list — populated from socket events only ──────────
@@ -35,6 +38,27 @@ class DriverStore {
   void addMission(Mission m) {
     missions.removeWhere((e) => e.id == m.id);
     missions.insert(0, m);
+    notifyListeners();
+  }
+
+  void removeMission(String id) {
+    missions.removeWhere((e) => e.id == id);
+    notifyListeners();
+  }
+
+  void updateMissionStatus(String id, MissionStatus status, DeliveryStep step) {
+    final idx = missions.indexWhere((m) => m.id == id);
+    if (idx != -1) {
+      final old = missions[idx];
+      missions[idx] = Mission(
+        id: old.id, service: old.service, clientName: old.clientName,
+        clientPhone: old.clientPhone, pickupAddress: old.pickupAddress,
+        destinationAddress: old.destinationAddress, scheduledTime: old.scheduledTime,
+        price: old.price, distance: old.distance, estimatedMinutes: old.estimatedMinutes,
+        status: status, currentStep: step,
+      );
+      notifyListeners();
+    }
   }
 
   void completeTop() {
@@ -48,6 +72,7 @@ class DriverStore {
         status: MissionStatus.completed, currentStep: m.currentStep,
       );
       totalEarnings += m.price;
+      notifyListeners();
     }
   }
 }

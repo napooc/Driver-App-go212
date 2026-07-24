@@ -7,6 +7,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:driver_app/core/config/app_config.dart';
+import 'package:driver_app/core/data/models.dart';
+import 'package:driver_app/core/data/driver_store.dart';
 
 /// GO212 Driver Socket Service — Singleton
 /// Dual-layer notification:
@@ -207,6 +209,23 @@ class DriverSocketService {
         // Skip if already shown via HTTP poll
         if (_shownBookingIds.contains(bookingId)) return;
         _shownBookingIds.add(bookingId);
+
+        // Instantly add to store so UI updates with 0s delay
+        final newMission = Mission(
+          id: bookingId,
+          service: ServiceType.goWash,
+          clientName: booking['client_name']?.toString() ?? 'Client',
+          clientPhone: booking['client_phone']?.toString() ?? '',
+          pickupAddress: 'Pack ${booking['pack_name'] ?? 'Basic'}',
+          destinationAddress: 'Sur place · Casablanca',
+          scheduledTime: DateTime.now(),
+          price: double.tryParse(booking['price']?.toString() ?? '0') ?? 0.0,
+          distance: 2.5,
+          estimatedMinutes: 5,
+          status: MissionStatus.pending,
+          currentStep: DeliveryStep.accepted,
+        );
+        DriverStore.instance.addMission(newMission);
 
         HapticFeedback.heavyImpact();
         onBookingAssignedGlobal?.call(booking);
