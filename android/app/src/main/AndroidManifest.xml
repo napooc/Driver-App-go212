@@ -75,5 +75,25 @@
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
         </intent>
+        <!-- Google Maps navigation deep-link -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="google.navigation"/>
+        </intent>
+        <!-- Geo intent (fallback navigation) -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="geo"/>
+        </intent>
+        <!-- Waze -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="waze"/>
+        </intent>
+        <!-- Apple Maps (iOS) -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="maps"/>
+        </intent>
     </queries>
 </manifest>

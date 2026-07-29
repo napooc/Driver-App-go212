@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:driver_app/core/constants/app_colors.dart';
 import 'package:driver_app/core/data/models.dart';
 import 'package:driver_app/core/services/driver_socket_service.dart';
+import 'package:driver_app/core/services/geocoding_service.dart';
 import 'package:driver_app/core/services/routing_service.dart';
 import 'package:driver_app/core/widgets/map_widget.dart';
 import 'package:driver_app/features/chat/chat_screen.dart';
@@ -12,6 +13,7 @@ import 'package:http/http.dart' as http;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:driver_app/core/config/app_config.dart';
@@ -29,20 +31,36 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
   late AnimationController _pulseCtrl, _stepCtrl, _washCtrl;
   final _socket = DriverSocketService.instance;
 
-  // GPS — Casablanca default until actual GPS fix
-  static const _casablanca = LatLng(33.5731, -7.5898);
-  LatLng _driverPos = _casablanca;
-  LatLng? _clientPos;
-  bool _clientPosReceived = false;
+  // GPS — null until actual GPS fix confirmed (prevents fake Casablanca position on map)
+  bool _gpsReady = false;
+  LatLng _driverPos = const LatLng(33.5731, -7.5898); // Casablanca fallback, only used once _gpsReady
+  LatLng? _clientPos;       // delivery destination (leg 2)
+  LatLng? _pickupPos;       // restaurant / pickup (leg 1, GoEat only)
   List<LatLng> _routePoints = [];
+  LatLngBounds? _routeBounds; // for camera fitBounds
   StreamSubscription<Position>? _posSub;
   DateTime? _lastRouteFetch; // throttle route API calls
+  bool _routeFetchInProgress = false; // prevent concurrent fetches
 
   // Wash timer (driver-set duration)
   int _washDurationSeconds = 30 * 60; // default 30 min, overridden by dialog
   int _washSecondsElapsed = 0;
   double _washProgress = 0.0;
   Timer? _washTimer;
+
+  // ── GoEat 2-leg destination helper ──────────────────────────────
+  /// Returns the currently active navigation target:
+  /// - GoEat accepted step → restaurant (pickup)
+  /// - GoEat enRoute/arrived/delivered → client (delivery)
+  LatLng? get _activeDestination {
+    if (m.service == ServiceType.goEat) {
+      if (m.currentStep == DeliveryStep.accepted && _pickupPos != null) {
+        return _pickupPos;
+      }
+      return _clientPos;
+    }
+    return _clientPos;
+  }
 
   @override
   void initState() {
@@ -54,6 +72,26 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
     _washCtrl = AnimationController(vsync: this, duration: const Duration(seconds: 1800));
     _stepCtrl.forward();
 
+    // Pre-seed pickup and delivery GPS from mission payload
+    if (m.service == ServiceType.goEat) {
+      if (m.pickupLat != null && m.pickupLng != null) {
+        _pickupPos = LatLng(m.pickupLat!, m.pickupLng!);
+      }
+      if (m.deliveryLat != null && m.deliveryLng != null) {
+        _clientPos = LatLng(m.deliveryLat!, m.deliveryLng!);
+      } else if (m.clientLat != null && m.clientLng != null) {
+        _clientPos = LatLng(m.clientLat!, m.clientLng!);
+      }
+    } else {
+      // GoWash / other: seed from clientLat/Lng if available
+      if (m.clientLat != null && m.clientLng != null) {
+        _clientPos = LatLng(m.clientLat!, m.clientLng!);
+      }
+    }
+
+    // If coordinates are still missing, try geocoding from address strings
+    _geocodeFallback();
+
     _startRealGpsAndRoute();
     _socket.connect(m.id);
 
@@ -64,9 +102,14 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
       m.clientLng = lng;
       setState(() {
         _clientPos = LatLng(lat, lng);
-        _clientPosReceived = true;
       });
-      _fetchGoogleRoute();
+      if (_gpsReady) {
+        // GPS ready — fetch immediately
+        _fetchGoogleRoute();
+      } else {
+        // GPS not ready yet — the position stream will trigger fetch once GPS lands
+        if (kDebugMode) debugPrint('⚠️ Client GPS received before driver GPS — route deferred until GPS fix');
+      }
       if (kDebugMode) debugPrint('🎯 Client GPS: $lat, $lng');
     };
   }
@@ -82,54 +125,262 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
     super.dispose();
   }
 
+  // ── Geocode missing coordinates from address strings ──────────
+  /// When Mission coordinates are null (restaurant/order lacks GPS in DB),
+  /// we geocode from the address strings as a fallback.
+  Future<void> _geocodeFallback() async {
+    final geo = GeocodingService.instance;
+    bool changed = false;
+
+    // GoEat: geocode restaurant address (pickup) if missing
+    if (m.service == ServiceType.goEat && _pickupPos == null) {
+      final addr = m.pickupAddress;
+      if (addr != null && addr.isNotEmpty) {
+        if (kDebugMode) debugPrint('📍 Geocoding pickup: "$addr"');
+        final result = await geo.geocode(addr);
+        if (result != null && mounted) {
+          _pickupPos = result;
+          m.pickupLat = result.latitude;
+          m.pickupLng = result.longitude;
+          changed = true;
+          if (kDebugMode) debugPrint('✅ Pickup geocoded: ${result.latitude}, ${result.longitude}');
+        }
+      }
+    }
+
+    // GoEat: geocode delivery address (client destination) if missing
+    if (m.service == ServiceType.goEat && _clientPos == null) {
+      final addr = m.destinationAddress;
+      if (addr != null && addr.isNotEmpty) {
+        if (kDebugMode) debugPrint('📍 Geocoding delivery: "$addr"');
+        final result = await geo.geocode(addr);
+        if (result != null && mounted) {
+          _clientPos = result;
+          m.deliveryLat = result.latitude;
+          m.deliveryLng = result.longitude;
+          m.clientLat = result.latitude;
+          m.clientLng = result.longitude;
+          changed = true;
+          if (kDebugMode) debugPrint('✅ Delivery geocoded: ${result.latitude}, ${result.longitude}');
+        }
+      }
+    }
+
+    // GoWash / other: geocode destination address if missing
+    if (m.service != ServiceType.goEat && _clientPos == null) {
+      final addr = m.destinationAddress;
+      if (addr != null && addr.isNotEmpty && addr != 'Sur place · Casablanca') {
+        if (kDebugMode) debugPrint('📍 Geocoding destination: "$addr"');
+        final result = await geo.geocode(addr);
+        if (result != null && mounted) {
+          _clientPos = result;
+          m.clientLat = result.latitude;
+          m.clientLng = result.longitude;
+          changed = true;
+          if (kDebugMode) debugPrint('✅ Destination geocoded: ${result.latitude}, ${result.longitude}');
+        }
+      }
+    }
+
+    // If we got new coordinates and GPS is already ready, fetch route
+    if (changed && mounted) {
+      setState(() {});
+      if (_gpsReady) {
+        _lastRouteFetch = null;
+        _fetchGoogleRoute();
+      }
+    }
+  }
+
   // ── GPS + routing ─────────────────────────────────────────────
   Future<void> _startRealGpsAndRoute() async {
     final ok = await DriverSocketService.instance.requestLocationPermission();
-    if (!ok) return;
+    if (!ok) {
+      if (kDebugMode) debugPrint('❌ Location permission denied — map will not show driver position');
+      return;
+    }
     try {
-      final pos = await Geolocator.getCurrentPosition(desiredAccuracy: LocationAccuracy.high);
+      if (kDebugMode) debugPrint('📍 Acquiring GPS fix...');
+      final pos = await Geolocator.getCurrentPosition(
+        desiredAccuracy: LocationAccuracy.high,
+        timeLimit: const Duration(seconds: 15),
+      );
       if (!mounted) return;
-      setState(() => _driverPos = LatLng(pos.latitude, pos.longitude));
-      // Send initial position immediately
-      _socket.sendDriverLocation(m.id, pos.latitude, pos.longitude);
-      if (_clientPosReceived) _fetchGoogleRoute();
 
+      final realPos = LatLng(pos.latitude, pos.longitude);
+      if (kDebugMode) {
+        debugPrint('✅ GPS fix: ${pos.latitude}, ${pos.longitude} '
+            '(accuracy: ${pos.accuracy.toStringAsFixed(0)}m)');
+      }
+
+      setState(() {
+        _driverPos = realPos;
+        _gpsReady = true; // ← now the map will show the real driver marker
+      });
+
+      // Send initial position to server
+      _socket.sendDriverLocation(m.id, pos.latitude, pos.longitude);
+
+      // Fetch route now that we have a real origin
+      if (_activeDestination != null) {
+        if (kDebugMode) {
+          debugPrint('🗺️  Fetching route → dest: ${_activeDestination!.latitude}, ${_activeDestination!.longitude}');
+        }
+        _fetchGoogleRoute();
+      } else {
+        if (kDebugMode) debugPrint('⚠️  No active destination yet — route fetch deferred');
+      }
+
+      // Stream updates
       _posSub = Geolocator.getPositionStream(
-        locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, distanceFilter: 3),
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          distanceFilter: 5,
+        ),
       ).listen((p) {
         if (!mounted) return;
-        setState(() => _driverPos = LatLng(p.latitude, p.longitude));
+        final newPos = LatLng(p.latitude, p.longitude);
+        setState(() {
+          _driverPos = newPos;
+          _gpsReady = true;
+        });
         _socket.sendDriverLocation(m.id, p.latitude, p.longitude);
         // Throttle route fetch — only refetch every 30s or if no route yet
-        if (_clientPosReceived && (_routePoints.isEmpty || _lastRouteFetch == null ||
-            DateTime.now().difference(_lastRouteFetch!).inSeconds > 30)) {
+        if (_activeDestination != null &&
+            (_routePoints.isEmpty ||
+             _lastRouteFetch == null ||
+             DateTime.now().difference(_lastRouteFetch!).inSeconds > 30)) {
           _lastRouteFetch = DateTime.now();
           _fetchGoogleRoute();
         }
       });
     } catch (e) {
-      if (kDebugMode) debugPrint('GPS error: $e');
+      if (kDebugMode) debugPrint('❌ GPS error: $e');
+      // Try with last-known position as fallback
+      try {
+        final last = await Geolocator.getLastKnownPosition();
+        if (last != null && mounted) {
+          if (kDebugMode) debugPrint('📍 Using last-known GPS: ${last.latitude}, ${last.longitude}');
+          setState(() {
+            _driverPos = LatLng(last.latitude, last.longitude);
+            _gpsReady = true;
+          });
+          _socket.sendDriverLocation(m.id, last.latitude, last.longitude);
+          if (_activeDestination != null) _fetchGoogleRoute();
+        }
+      } catch (_) {}
     }
   }
 
   Future<void> _fetchGoogleRoute() async {
-    if (!_clientPosReceived || _clientPos == null) return;
-    final latDiff = (_driverPos.latitude - _clientPos!.latitude).abs();
-    final lngDiff = (_driverPos.longitude - _clientPos!.longitude).abs();
-    if (latDiff > 30 || lngDiff > 30) return;
-    final route = await RoutingService.instance.fetchRoute(_driverPos, _clientPos!);
-    if (mounted && route.isNotEmpty) setState(() => _routePoints = route);
+    // Prevent concurrent fetches
+    if (_routeFetchInProgress) return;
+    final dest = _activeDestination;
+    if (dest == null) {
+      if (kDebugMode) debugPrint('⚠️ Route skipped: no active destination');
+      return;
+    }
+    if (!_gpsReady) {
+      if (kDebugMode) debugPrint('⚠️ Route skipped: GPS not ready yet');
+      return;
+    }
+
+    final latDiff = (_driverPos.latitude - dest.latitude).abs();
+    final lngDiff = (_driverPos.longitude - dest.longitude).abs();
+    // Reject obviously bogus coordinates (cross-continental difference)
+    if (latDiff > 30 || lngDiff > 30) {
+      if (kDebugMode) {
+        debugPrint('⚠️ Route skipped: coords too far apart '
+            '(driver: ${_driverPos.latitude},${_driverPos.longitude} '
+            'dest: ${dest.latitude},${dest.longitude})');
+      }
+      return;
+    }
+
+    _routeFetchInProgress = true;
+    if (kDebugMode) {
+      debugPrint('🗺️  fetchRoute '
+          'from: ${_driverPos.latitude},${_driverPos.longitude} '
+          'to: ${dest.latitude},${dest.longitude}');
+    }
+
+    try {
+      final result = await RoutingService.instance.fetchRouteWithSteps(_driverPos, dest);
+      if (!mounted) return;
+      if (!result.isEmpty) {
+        setState(() {
+          _routePoints = result.points;
+          _routeBounds = result.bounds;
+          if (result.etaMinutes > 0) m.estimatedMinutes = result.etaMinutes;
+        });
+        if (kDebugMode) {
+          debugPrint('✅ Route painted: ${result.points.length} pts '
+              '| ETA ${result.etaMinutes} min | ${result.distanceKm} km');
+        }
+      } else {
+        if (kDebugMode) debugPrint('⚠️ Route fetch returned empty');
+      }
+    } finally {
+      _routeFetchInProgress = false;
+    }
+  }
+
+  // ── Direct Google Maps deep-link ────────────────────────────────
+  /// Opens Google Maps navigation directly to the active destination.
+  /// Leg 1 (GoEat accepted) → restaurant; Leg 2 → client address.
+  Future<void> _launchGoogleMapsNav() async {
+    final dest = _activeDestination;
+    if (dest == null) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Position de destination non disponible.'),
+        backgroundColor: Colors.orange,
+        behavior: SnackBarBehavior.floating,
+      ));
+      return;
+    }
+    final lat = dest.latitude;
+    final lng = dest.longitude;
+    // Primary: Google Maps navigation deep-link (android)
+    final gmapsUri = Uri.parse('google.navigation:q=$lat,$lng&mode=d');
+    // Fallback: browser-based maps URL (works on iOS and if app not installed)
+    final fallbackUri = Uri.parse('https://maps.google.com/maps?daddr=$lat,$lng');
+    try {
+      if (await canLaunchUrl(gmapsUri)) {
+        await launchUrl(gmapsUri, mode: LaunchMode.externalApplication);
+      } else {
+        await launchUrl(fallbackUri, mode: LaunchMode.externalApplication);
+      }
+    } catch (e) {
+      if (kDebugMode) debugPrint('Maps launch error: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('Impossible d\'ouvrir Google Maps: $e'),
+          backgroundColor: Colors.red,
+          behavior: SnackBarBehavior.floating,
+        ));
+      }
+    }
   }
 
   Future<void> _updateBookingStatus(String id, String status) async {
     try {
       const storage = FlutterSecureStorage();
       final token = await storage.read(key: 'access_token');
-      await http.patch(
-        Uri.parse('${AppConfig.baseUrl}/api/v1/gowash/booking/$id/status'),
-        headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer ${token ?? ""}'},
-        body: jsonEncode({'status': status}),
-      );
+      // GoEat uses its own driver status endpoint
+      if (m.service == ServiceType.goEat) {
+        await http.patch(
+          Uri.parse('${AppConfig.baseUrl}/api/goeat/driver/orders/$id/status'),
+          headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer ${token ?? ""}'},
+          body: jsonEncode({'status': status}),
+        );
+      } else {
+        await http.patch(
+          Uri.parse('${AppConfig.baseUrl}/api/v1/gowash/booking/$id/status'),
+          headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer ${token ?? ""}'},
+          body: jsonEncode({'status': status}),
+        );
+      }
     } catch (e) {
       if (kDebugMode) debugPrint('Status update error: $e');
     }
@@ -223,6 +474,65 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
 
   // ── Step advancement ──────────────────────────────────────────
   void _advance() async {
+    // ── GoEat flow: accepted → enRoute → arrived → delivered ──────
+    if (m.service == ServiceType.goEat) {
+      _stepCtrl.reverse().then((_) {
+        setState(() {
+          switch (m.currentStep) {
+            case DeliveryStep.accepted:
+              m.currentStep = DeliveryStep.enRoute;
+              m.enRouteAt = DateTime.now();
+              _socket.sendStatusWithData(m.id, 'enroute', {'estimatedMinutes': m.estimatedMinutes});
+              _updateBookingStatus(m.id, 'delivering');
+              // ── Switch navigation leg: pickup → delivery ──
+              // Clear current route + bounds so map refreshes toward client
+              _routePoints = [];
+              _routeBounds = null;
+              _lastRouteFetch = null;
+              _routeFetchInProgress = false;
+              _fetchGoogleRoute(); // will now target _clientPos (leg 2)
+              break;
+            case DeliveryStep.enRoute:
+              m.currentStep = DeliveryStep.arrived;
+              m.estimatedMinutes = 0;
+              _socket.sendStatus(m.id, 'surplace');
+              _updateBookingStatus(m.id, 'delivering');
+              break;
+            case DeliveryStep.arrived:
+              // Mark delivered → backend sets status to pending_verification
+              m.currentStep = DeliveryStep.delivered;
+              m.status = MissionStatus.completed;
+              _socket.sendStatus(m.id, 'done');
+              _updateBookingStatus(m.id, 'delivered');
+              _socket.endMission();
+              break;
+            case DeliveryStep.delivered:
+              break;
+          }
+        });
+        _stepCtrl.forward();
+        if (m.status == MissionStatus.completed) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Row(children: [
+              const Icon(Icons.check_circle_rounded, color: Colors.white),
+              const SizedBox(width: 10),
+              Text('Livraison GoEat terminée ! +${m.price.toStringAsFixed(0)} DH 🎉',
+                style: GoogleFonts.outfit(fontWeight: FontWeight.w600, color: Colors.white)),
+            ]),
+            backgroundColor: const Color(0xFFE65100),
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 4),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          ));
+          Future.delayed(const Duration(seconds: 2), () {
+            if (mounted) Navigator.pop(context);
+          });
+        }
+      });
+      return;
+    }
+
+    // ── GoWash / default flow ─────────────────────────────────────
     if (m.currentStep == DeliveryStep.arrived) {
       // Show duration picker before starting wash
       final minutes = await _showDurationPicker();
@@ -292,21 +602,35 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
     });
   }
 
-  String get _btnLabel => switch (m.currentStep) {
-    DeliveryStep.accepted  => 'Démarrer le trajet 🚗',
-    DeliveryStep.enRoute   => 'Je suis arrivé sur place ✅',
-    DeliveryStep.arrived   => 'Commencer le lavage 🧹',
-    DeliveryStep.delivered => _washProgress >= 1.0
-        ? 'Marquer comme terminé ✓'
-        : 'En cours... ${(_washProgress * 100).toInt()}%',
-  };
+  String get _btnLabel => m.service == ServiceType.goEat
+    ? switch (m.currentStep) {
+        DeliveryStep.accepted  => 'Récupérer la commande 🛵',
+        DeliveryStep.enRoute   => 'Chez le client ✅',
+        DeliveryStep.arrived   => 'Confirmer la livraison 📦',
+        DeliveryStep.delivered => 'Livraison confirmée ✓',
+      }
+    : switch (m.currentStep) {
+        DeliveryStep.accepted  => 'Démarrer le trajet 🚗',
+        DeliveryStep.enRoute   => 'Je suis arrivé sur place ✅',
+        DeliveryStep.arrived   => 'Commencer le lavage 🧹',
+        DeliveryStep.delivered => _washProgress >= 1.0
+            ? 'Marquer comme terminé ✓'
+            : 'En cours... ${(_washProgress * 100).toInt()}%',
+      };
 
-  Color get _btnColor => switch (m.currentStep) {
-    DeliveryStep.accepted  => AppColors.primary,
-    DeliveryStep.enRoute   => AppColors.info,
-    DeliveryStep.arrived   => const Color(0xFF7C3AED),
-    DeliveryStep.delivered => _washProgress >= 1.0 ? AppColors.success : AppColors.success.withOpacity(0.6),
-  };
+  Color get _btnColor => m.service == ServiceType.goEat
+    ? switch (m.currentStep) {
+        DeliveryStep.accepted  => const Color(0xFFE65100),
+        DeliveryStep.enRoute   => const Color(0xFFFF6D00),
+        DeliveryStep.arrived   => const Color(0xFF43A047),
+        DeliveryStep.delivered => AppColors.success.withOpacity(0.5),
+      }
+    : switch (m.currentStep) {
+        DeliveryStep.accepted  => AppColors.primary,
+        DeliveryStep.enRoute   => AppColors.info,
+        DeliveryStep.arrived   => const Color(0xFF7C3AED),
+        DeliveryStep.delivered => _washProgress >= 1.0 ? AppColors.success : AppColors.success.withOpacity(0.6),
+      };
 
   bool get _isWashing =>
       m.currentStep == DeliveryStep.delivered && m.status == MissionStatus.active;
@@ -321,12 +645,12 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
           height: MediaQuery.of(context).size.height * 0.42,
           child: Stack(children: [
             Positioned.fill(child: MapWidget(
-              driverPosition: _driverPos,
-              destination: _clientPos,
-              routePoints: _routePoints.isNotEmpty
-                  ? _routePoints
-                  : (_clientPos != null ? [_driverPos, _clientPos!] : [_driverPos]),
-              zoom: 14.2,
+              // Only pass real GPS — prevents map jumping to Casablanca placeholder
+              driverPosition: _gpsReady ? _driverPos : null,
+              destination: _activeDestination,
+              routePoints: _routePoints,
+              routeBounds: _routeBounds,
+              zoom: 15.0,
               showControls: true,
             )),
 
@@ -386,28 +710,70 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
             if (_isWashing)
               Positioned(bottom: 14, left: 16, right: 16, child: _buildWashTimerBanner()),
 
-            // Navigation / Waze
+            // ── Google Maps Navigation button (direct deep-link) ──
             if (!_isWashing)
-              Positioned(bottom: 14, right: 14, child: GestureDetector(
-                onTap: () => Navigator.push(context,
-                    MaterialPageRoute(builder: (_) => NavigationMapScreen(
-                      mission: m,
-                      driverPos: _driverPos,
-                      clientPos: _clientPos,
-                    ))),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  decoration: BoxDecoration(color: const Color(0xFF1E293B),
-                    borderRadius: BorderRadius.circular(16),
-                    boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.2), blurRadius: 10)]),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    const Icon(Icons.navigation_rounded, color: Color(0xFF00FF66), size: 18),
-                    const SizedBox(width: 6),
-                    Text('Waze', style: GoogleFonts.outfit(fontWeight: FontWeight.w700,
-                        fontSize: 13, color: Colors.white)),
-                  ]),
+              Positioned(
+                bottom: 14, right: 14,
+                child: GestureDetector(
+                  // Single tap → open Google Maps directly
+                  onTap: _launchGoogleMapsNav,
+                  // Long press → open in-app navigation screen
+                  onLongPress: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => NavigationMapScreen(
+                        mission: m,
+                        driverPos: _driverPos,
+                        clientPos: _activeDestination,
+                      ),
+                    ),
+                  ),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF1565C0),
+                      borderRadius: BorderRadius.circular(16),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF1565C0).withOpacity(0.45),
+                          blurRadius: 14,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      // Google Maps "G" pin icon feel
+                      const Icon(Icons.place_rounded, color: Colors.white, size: 18),
+                      const SizedBox(width: 6),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            m.service == ServiceType.goEat &&
+                                    m.currentStep == DeliveryStep.accepted
+                                ? 'Vers restaurant 🍽️'
+                                : 'Naviguer 🗺️',
+                            style: GoogleFonts.outfit(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13,
+                              color: Colors.white,
+                            ),
+                          ),
+                          Text(
+                            'Google Maps',
+                            style: GoogleFonts.inter(
+                              fontSize: 9.5,
+                              color: Colors.white.withOpacity(0.7),
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ]),
+                  ),
                 ),
-              )),
+              ),
           ]),
         ),
 
@@ -476,6 +842,26 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
                 // Wash progress card OR route info
                 if (_isWashing) ...[
                   _buildWashProgressCard(),
+                  const SizedBox(height: 14),
+                ] else if (m.service == ServiceType.goEat &&
+                    m.currentStep == DeliveryStep.accepted) ...[
+                  // GoEat leg 1: heading to restaurant
+                  const _TrackRow(Icons.my_location_rounded, Color(0xFFFF6D00),
+                      'VOTRE POSITION', 'En déplacement vers le restaurant'),
+                  Padding(padding: const EdgeInsets.only(left: 9),
+                    child: Container(width: 1.5, height: 14,
+                      decoration: BoxDecoration(gradient: LinearGradient(
+                        colors: [const Color(0xFFFF6D00).withOpacity(0.6), AppColors.primary.withOpacity(0.6)],
+                        begin: Alignment.topCenter, end: Alignment.bottomCenter)))),
+                  _TrackRow(Icons.restaurant_rounded, AppColors.primary,
+                      'RESTAURANT 🍽️', m.pickupAddress),
+                  Padding(padding: const EdgeInsets.only(left: 9),
+                    child: Container(width: 1.5, height: 14,
+                      decoration: BoxDecoration(gradient: LinearGradient(
+                        colors: [AppColors.primary.withOpacity(0.4), AppColors.danger.withOpacity(0.4)],
+                        begin: Alignment.topCenter, end: Alignment.bottomCenter)))),
+                  _TrackRow(Icons.location_on_rounded, AppColors.danger,
+                      'LIVRAISON CLIENT', m.destinationAddress),
                   const SizedBox(height: 14),
                 ] else ...[
                   _TrackRow(Icons.radio_button_checked_rounded, AppColors.primary,

@@ -2,12 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:driver_app/core/constants/app_colors.dart';
 
 // ── Service Types ──
-enum ServiceType { goRide, goBike, goWash, goSend, goClean }
+enum ServiceType { goRide, goBike, goWash, goSend, goClean, goEat }
 
 extension ServiceTypeX on ServiceType {
-  String get label => switch (this) { ServiceType.goRide => 'GoRide', ServiceType.goBike => 'GoBike', ServiceType.goWash => 'GoWash', ServiceType.goSend => 'GoSend', ServiceType.goClean => 'GoClean' };
-  IconData get icon => switch (this) { ServiceType.goRide => Icons.two_wheeler_rounded, ServiceType.goBike => Icons.pedal_bike_rounded, ServiceType.goWash => Icons.water_drop_rounded, ServiceType.goSend => Icons.inventory_2_rounded, ServiceType.goClean => Icons.cleaning_services_rounded };
-  Color get color => switch (this) { ServiceType.goRide => AppColors.goRide, ServiceType.goBike => AppColors.goBike, ServiceType.goWash => AppColors.goWash, ServiceType.goSend => AppColors.goSend, ServiceType.goClean => AppColors.goClean };
+  String get label => switch (this) { ServiceType.goRide => 'GoRide', ServiceType.goBike => 'GoBike', ServiceType.goWash => 'GoWash', ServiceType.goSend => 'GoSend', ServiceType.goClean => 'GoClean', ServiceType.goEat => 'GoEat' };
+  IconData get icon => switch (this) { ServiceType.goRide => Icons.two_wheeler_rounded, ServiceType.goBike => Icons.pedal_bike_rounded, ServiceType.goWash => Icons.water_drop_rounded, ServiceType.goSend => Icons.inventory_2_rounded, ServiceType.goClean => Icons.cleaning_services_rounded, ServiceType.goEat => Icons.delivery_dining_rounded };
+  Color get color => switch (this) { ServiceType.goRide => AppColors.goRide, ServiceType.goBike => AppColors.goBike, ServiceType.goWash => AppColors.goWash, ServiceType.goSend => AppColors.goSend, ServiceType.goClean => AppColors.goClean, ServiceType.goEat => const Color(0xFFE65100) };
 }
 
 // ── Mission Status ──
@@ -49,8 +49,11 @@ class Mission {
   DateTime? acceptedAt, enRouteAt;
   // Real client GPS — set when socket delivers client_location event
   double? clientLat, clientLng;
+  // GoEat GPS coordinates — pickup (restaurant) and delivery (client)
+  double? pickupLat, pickupLng;
+  double? deliveryLat, deliveryLng;
 
-  Mission({required this.id, required this.service, required this.clientName, required this.clientPhone, required this.pickupAddress, required this.destinationAddress, required this.scheduledTime, required this.price, required this.distance, required this.estimatedMinutes, this.status = MissionStatus.pending, this.currentStep = DeliveryStep.accepted, List<ChatMessage>? chatMessages, this.acceptedAt, this.enRouteAt, this.clientLat, this.clientLng}) : chatMessages = chatMessages ?? [];
+  Mission({required this.id, required this.service, required this.clientName, required this.clientPhone, required this.pickupAddress, required this.destinationAddress, required this.scheduledTime, required this.price, required this.distance, required this.estimatedMinutes, this.status = MissionStatus.pending, this.currentStep = DeliveryStep.accepted, List<ChatMessage>? chatMessages, this.acceptedAt, this.enRouteAt, this.clientLat, this.clientLng, this.pickupLat, this.pickupLng, this.deliveryLat, this.deliveryLng}) : chatMessages = chatMessages ?? [];
 }
 
 // ── Transaction ──

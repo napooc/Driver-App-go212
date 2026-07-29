@@ -30,9 +30,8 @@ class NavigationMapScreen extends StatefulWidget {
 }
 
 class _NavigationMapScreenState extends State<NavigationMapScreen> {
-  static const _casablanca = LatLng(33.5731, -7.5898);
-
-  LatLng _driverPos = _casablanca;
+  bool _gpsReady = false;
+  LatLng _driverPos = const LatLng(33.5731, -7.5898); // Casablanca fallback
   LatLng? _clientPos;
 
   List<LatLng>    _routePoints = [];
@@ -57,6 +56,8 @@ class _NavigationMapScreenState extends State<NavigationMapScreen> {
     }
 
     _startGps();
+    // Fetch immediately if client pos is available (uses Casablanca as temporary origin,
+    // but _fetchRoute guards with _gpsReady so it waits for real GPS)
     if (_clientPos != null) _fetchRoute();
   }
 
@@ -72,8 +73,14 @@ class _NavigationMapScreenState extends State<NavigationMapScreen> {
     if (!ok || !mounted) return;
     try {
       final pos = await Geolocator.getCurrentPosition(
-          desiredAccuracy: LocationAccuracy.high);
-      if (mounted) setState(() => _driverPos = LatLng(pos.latitude, pos.longitude));
+          desiredAccuracy: LocationAccuracy.high,
+          timeLimit: const Duration(seconds: 15));
+      if (mounted) {
+        setState(() {
+          _driverPos = LatLng(pos.latitude, pos.longitude);
+          _gpsReady = true;
+        });
+      }
       if (_clientPos != null && _routePoints.isEmpty) _fetchRoute();
 
       _gpsSub = Geolocator.getPositionStream(
@@ -81,7 +88,10 @@ class _NavigationMapScreenState extends State<NavigationMapScreen> {
             accuracy: LocationAccuracy.high, distanceFilter: 10),
       ).listen((p) {
         if (!mounted) return;
-        setState(() => _driverPos = LatLng(p.latitude, p.longitude));
+        setState(() {
+          _driverPos = LatLng(p.latitude, p.longitude);
+          _gpsReady = true;
+        });
         // Refresh route every 60s or if route empty
         if (_clientPos != null &&
             (_routePoints.isEmpty ||
@@ -94,12 +104,24 @@ class _NavigationMapScreenState extends State<NavigationMapScreen> {
       });
     } catch (e) {
       if (kDebugMode) debugPrint('NavMap GPS error: $e');
+      // Fallback to last-known
+      try {
+        final last = await Geolocator.getLastKnownPosition();
+        if (last != null && mounted) {
+          setState(() {
+            _driverPos = LatLng(last.latitude, last.longitude);
+            _gpsReady = true;
+          });
+          if (_clientPos != null && _routePoints.isEmpty) _fetchRoute();
+        }
+      } catch (_) {}
     }
   }
 
   // ── Google Directions fetch ─────────────────────────────────────
   Future<void> _fetchRoute() async {
     if (_clientPos == null || _routeFetching) return;
+    if (!_gpsReady) return; // wait for real GPS before fetching route
     _routeFetching = true;
     _lastRouteFetch = DateTime.now();
     final result =
@@ -171,11 +193,11 @@ class _NavigationMapScreenState extends State<NavigationMapScreen> {
         // Full-screen live map
         Positioned.fill(
           child: MapWidget(
-            driverPosition: _driverPos,
+            driverPosition: _gpsReady ? _driverPos : null,
             destination: _clientPos,
             routePoints: _routePoints.isNotEmpty
                 ? _routePoints
-                : (_clientPos != null ? [_driverPos, _clientPos!] : []),
+                : (_clientPos != null && _gpsReady ? [_driverPos, _clientPos!] : []),
             zoom: 16.0,
             showControls: true,
           ),

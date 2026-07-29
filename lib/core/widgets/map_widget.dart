@@ -17,15 +17,19 @@ class MapWidget extends StatefulWidget {
   final double zoom;
   final bool showControls;
   final void Function(GoogleMapController)? onMapCreated;
+  /// When provided, camera will be fitted to these bounds after route loads.
+  /// Pass RouteResult.bounds directly from RoutingService.
+  final LatLngBounds? routeBounds;
 
   const MapWidget({
     super.key,
     this.driverPosition,
     this.destination,
     this.routePoints = const [],
-    this.zoom = 14.0,
+    this.zoom = 15.0,
     this.showControls = false,
     this.onMapCreated,
+    this.routeBounds,
   });
 
   @override
@@ -48,10 +52,81 @@ class _MapWidgetState extends State<MapWidget> {
   @override
   void didUpdateWidget(MapWidget old) {
     super.didUpdateWidget(old);
-    if (_ctrl != null &&
+    if (_ctrl == null) return;
+
+    // 0. GPS just became ready (driver position arrived for first time)
+    if (old.driverPosition == null && widget.driverPosition != null) {
+      if (widget.routePoints.isNotEmpty || widget.routeBounds != null) {
+        // Route already loaded — fit bounds to show everything
+        Future.delayed(const Duration(milliseconds: 200), _fitRoute);
+      } else {
+        // No route yet — snap to real driver position
+        _ctrl!.animateCamera(
+            CameraUpdate.newLatLngZoom(widget.driverPosition!, widget.zoom));
+      }
+      return;
+    }
+
+    // 1. Route just arrived → fit camera to show entire route
+    if (widget.routePoints.isNotEmpty &&
+        old.routePoints.isEmpty) {
+      _fitRoute();
+      return;
+    }
+
+    // 2. Route bounds changed (leg switch in GoEat)
+    if (widget.routeBounds != null &&
+        widget.routeBounds != old.routeBounds) {
+      _fitRoute();
+      return;
+    }
+
+    // 3. Driver moved (smooth follow only when NO route yet)
+    if (widget.routePoints.isEmpty &&
         widget.driverPosition != null &&
         widget.driverPosition != old.driverPosition) {
-      _ctrl!.animateCamera(CameraUpdate.newLatLng(widget.driverPosition!));
+      _ctrl!.animateCamera(
+          CameraUpdate.newLatLngZoom(widget.driverPosition!, widget.zoom));
+    }
+  }
+
+  /// Fit camera to show driver + destination + the full route polyline.
+  Future<void> _fitRoute() async {
+    if (_ctrl == null) return;
+
+    // Prefer pre-computed bounds from Directions API
+    if (widget.routeBounds != null) {
+      await _ctrl!.animateCamera(
+          CameraUpdate.newLatLngBounds(widget.routeBounds!, 72));
+      return;
+    }
+
+    // Fall back: compute bounds from polyline points
+    if (widget.routePoints.length >= 2) {
+      double minLat = widget.routePoints.first.latitude;
+      double maxLat = widget.routePoints.first.latitude;
+      double minLng = widget.routePoints.first.longitude;
+      double maxLng = widget.routePoints.first.longitude;
+      for (final p in widget.routePoints) {
+        if (p.latitude < minLat) minLat = p.latitude;
+        if (p.latitude > maxLat) maxLat = p.latitude;
+        if (p.longitude < minLng) minLng = p.longitude;
+        if (p.longitude > maxLng) maxLng = p.longitude;
+      }
+      // Extend bounds to include driver position
+      if (widget.driverPosition != null) {
+        final d = widget.driverPosition!;
+        if (d.latitude < minLat) minLat = d.latitude;
+        if (d.latitude > maxLat) maxLat = d.latitude;
+        if (d.longitude < minLng) minLng = d.longitude;
+        if (d.longitude > maxLng) maxLng = d.longitude;
+      }
+      final bounds = LatLngBounds(
+        southwest: LatLng(minLat, minLng),
+        northeast: LatLng(maxLat, maxLng),
+      );
+      await _ctrl!.animateCamera(
+          CameraUpdate.newLatLngBounds(bounds, 80));
     }
   }
 
@@ -108,6 +183,7 @@ class _MapWidgetState extends State<MapWidget> {
     final picture = recorder.endRecording();
     final img = await picture.toImage(size.toInt(), (size + 6).toInt());
     final bytes = await img.toByteData(format: ui.ImageByteFormat.png);
+    // ignore: deprecated_member_use
     return BitmapDescriptor.fromBytes(bytes!.buffer.asUint8List());
   }
 
@@ -243,6 +319,17 @@ class _MapWidgetState extends State<MapWidget> {
       onMapCreated: (ctrl) {
         _ctrl = ctrl;
         widget.onMapCreated?.call(ctrl);
+        // Immediately fit to route if we already have points
+        if (widget.routePoints.isNotEmpty || widget.routeBounds != null) {
+          Future.delayed(const Duration(milliseconds: 350), _fitRoute);
+        } else if (widget.driverPosition != null) {
+          // No route yet — at least centre on driver
+          Future.delayed(
+            const Duration(milliseconds: 200),
+            () => ctrl.animateCamera(
+                CameraUpdate.newLatLngZoom(widget.driverPosition!, widget.zoom)),
+          );
+        }
       },
       style: _darkMapStyle,
     );

@@ -162,11 +162,22 @@ Future<void> _initNotifications() async {
       if (payload == null) return;
       try {
         final data = Map<String, dynamic>.from(jsonDecode(payload) as Map);
+        final type = data['type']?.toString() ?? '';
         final nav = navigatorKey.currentState;
-        if (nav != null) {
-          _showBookingModal(data);
+        if (type == 'goeat') {
+          // GoEat delivery — show accept/reject modal
+          if (nav != null) {
+            _showGoEatModal(data);
+          } else {
+            _pendingNotificationData = {'_type': 'goeat', ...data};
+          }
         } else {
-          _pendingNotificationData = data;
+          // GoWash booking
+          if (nav != null) {
+            _showBookingModal(data);
+          } else {
+            _pendingNotificationData = data;
+          }
         }
       } catch (_) {}
     },
@@ -207,6 +218,147 @@ Future<void> _showBookingNotification(Map<String, dynamic> data) async {
     payload: jsonEncode(data),
   );
 }
+
+Future<void> _showGoEatNotification(Map<String, dynamic> data) async {
+  final restName = data['restaurantName']?.toString() ?? 'Restaurant';
+  final delivAddr = data['deliveryAddress']?.toString() ?? 'Livraison';
+  final total = data['total']?.toString() ?? '0';
+
+  const androidDetails = AndroidNotificationDetails(
+    'driver_missions',
+    'Livraisons GoEat',
+    channelDescription: 'Nouvelles livraisons GoEat disponibles',
+    icon: 'ic_notification',
+    largeIcon: DrawableResourceAndroidBitmap('go212_splash'),
+    color: Color(0xFFE65100),
+    importance: Importance.max,
+    priority: Priority.high,
+    fullScreenIntent: true,
+    playSound: true,
+    enableVibration: true,
+    ticker: 'Livraison GoEat disponible',
+  );
+
+  await _notifPlugin.show(
+    data['orderId'].hashCode,
+    '🛵 GO212 GoEat — $total DH',
+    '$restName → $delivAddr',
+    const NotificationDetails(android: androidDetails),
+    payload: jsonEncode({'type': 'goeat', ...data}),
+  );
+}
+
+// ───────────────────────────────────────────────────────────────────────────────
+// MODAL — GoEat delivery request (appears on ANY tab)
+// ───────────────────────────────────────────────────────────────────────────────
+void _showGoEatModal(Map<String, dynamic> data) {
+  final nav = navigatorKey.currentState;
+  if (nav == null) return;
+  nav.push(
+    PageRouteBuilder(
+      opaque: false,
+      barrierDismissible: false,
+      barrierColor: Colors.black54,
+      pageBuilder: (_, __, ___) => _GoEatModalPage(
+        data: data,
+        onAccept: () { nav.pop(); _doAcceptGoEat(data); },
+        onReject: () { nav.pop(); _doRejectGoEat(data); },
+      ),
+      transitionsBuilder: (_, anim, __, child) => SlideTransition(
+        position: Tween<Offset>(
+          begin: const Offset(0, 1), end: Offset.zero,
+        ).animate(CurvedAnimation(parent: anim, curve: Curves.easeOutCubic)),
+        child: child,
+      ),
+    ),
+  );
+}
+
+// ───────────────────────────────────────────────────────────────────────────────
+// GoEat ACCEPT / REJECT
+// ───────────────────────────────────────────────────────────────────────────────
+Future<void> _doRejectGoEat(Map<String, dynamic> data) async {
+  final orderId = data['orderId'] as String?;
+  if (orderId != null) {
+    DriverSocketService.instance.acknowledgeGoEatOrder(orderId);
+  }
+}
+
+Future<void> _doAcceptGoEat(Map<String, dynamic> data) async {
+  final orderId    = data['orderId']?.toString()    ?? '';
+  final restName   = data['restaurantName']?.toString()  ?? 'Restaurant GoEat';
+  final restAddr   = data['restaurantAddress']?.toString() ?? '';
+  final delivAddr  = data['deliveryAddress']?.toString()   ?? 'Adresse livraison';
+  final clientName = data['clientName']?.toString()  ?? 'Client';
+  final clientPhone= data['clientPhone']?.toString() ?? '';
+  final total      = double.tryParse(data['total']?.toString() ?? '0') ?? 0.0;
+
+  // GPS coords for 2-leg navigation: Driver → Restaurant → Client
+  final pickupLat  = double.tryParse(data['restaurantLat']?.toString()  ?? '');
+  final pickupLng  = double.tryParse(data['restaurantLng']?.toString()  ?? '');
+  final delivLat   = double.tryParse(data['deliveryLat']?.toString()    ?? '');
+  final delivLng   = double.tryParse(data['deliveryLng']?.toString()    ?? '');
+
+  // 1. Call backend to atomically accept (one driver wins)
+  try {
+    const storage = FlutterSecureStorage();
+    final token = await storage.read(key: 'access_token');
+    final res = await http.post(
+      Uri.parse('${AppConfig.baseUrl}/api/goeat/driver/accept/$orderId'),
+      headers: {'Authorization': 'Bearer $token'},
+    );
+    if (res.statusCode == 409) {
+      // Another driver was faster
+      DriverSocketService.instance.acknowledgeGoEatOrder(orderId);
+      final ctx = navigatorKey.currentContext;
+      if (ctx != null && ctx.mounted) {
+        ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(
+          content: Text('❌ Déjà pris par un autre livreur'),
+          backgroundColor: Colors.redAccent,
+        ));
+      }
+      return;
+    }
+    if (res.statusCode != 200) {
+      DriverSocketService.instance.acknowledgeGoEatOrder(orderId);
+      return;
+    }
+  } catch (e) {
+    debugPrint('GoEat accept error: $e');
+  }
+
+  DriverSocketService.instance.acknowledgeGoEatOrder(orderId);
+
+  final mission = Mission(
+    id: orderId,
+    service: ServiceType.goEat,
+    clientName:   clientName,
+    clientPhone:  clientPhone,
+    pickupAddress: restName + (restAddr.isNotEmpty ? ' · $restAddr' : ''),
+    destinationAddress: delivAddr,
+    scheduledTime: DateTime.now(),
+    price: total,
+    distance: 3.5,
+    estimatedMinutes: 20,
+    status: MissionStatus.active,
+    currentStep: DeliveryStep.accepted,
+    // GPS coordinates for 2-leg routing
+    pickupLat:   pickupLat,
+    pickupLng:   pickupLng,
+    deliveryLat: delivLat,
+    deliveryLng: delivLng,
+    // Pre-seed clientLat/Lng from delivery coords so NavigationMapScreen works immediately
+    clientLat: delivLat,
+    clientLng: delivLng,
+  );
+
+  DriverStore.instance.addMission(mission);
+
+  navigatorKey.currentState?.push(
+    MaterialPageRoute(builder: (_) => MissionTrackingScreen(mission: mission)),
+  );
+}
+
 
 // ─────────────────────────────────────────────────────────────────────────────
 // MODAL — pushed as transparent route, visible on ANY tab
@@ -397,6 +549,42 @@ void onStart(ServiceInstance service) async {
       }
     });
 
+    // GoEat delivery request — notify driver even when app is in background
+    bgSocket.on('goeat_delivery_request', (data) async {
+      try {
+        final orderData = Map<String, dynamic>.from(data);
+        final orderId   = orderData['orderId']?.toString() ?? '';
+        final restName  = orderData['restaurantName']?.toString() ?? 'Restaurant';
+        final delivAddr = orderData['deliveryAddress']?.toString() ?? 'Livraison';
+        final total     = orderData['total']?.toString() ?? '0';
+
+        const androidDetails = AndroidNotificationDetails(
+          'driver_missions',
+          'Livraisons GoEat',
+          channelDescription: 'Nouvelles livraisons GoEat disponibles',
+          icon: 'ic_notification',
+          largeIcon: DrawableResourceAndroidBitmap('go212_splash'),
+          color: Color(0xFFE65100),
+          importance: Importance.max,
+          priority: Priority.high,
+          fullScreenIntent: true,
+          playSound: true,
+          enableVibration: true,
+          ticker: 'Livraison GoEat disponible',
+        );
+
+        await FlutterLocalNotificationsPlugin().show(
+          orderId.isEmpty ? DateTime.now().millisecond : orderId.hashCode,
+          '🛵 GO212 GoEat — $total DH',
+          '$restName → $delivAddr',
+          const NotificationDetails(android: androidDetails),
+          payload: jsonEncode({'type': 'goeat', ...orderData}),
+        );
+      } catch (e) {
+        print('GoEat background notification error: $e');
+      }
+    });
+
     bgSocket.connect();
   } catch (e) {
     print('Background service error: $e');
@@ -454,20 +642,43 @@ void main() async {
     existingWorkPolicy: ExistingWorkPolicy.keep,
   );
 
-  // Global foreground/background socket callback
+  // Global foreground/background socket callbacks
   DriverSocketService.onBookingAssignedGlobal = (data) {
     HapticFeedback.heavyImpact();
-    
-    // Show modal immediately so UI is 0s delay
     _showBookingModal(data);
-    
-    // Try to show notification, don't let it crash the modal
-    try {
-      _showBookingNotification(data);
-    } catch (e) {
-      debugPrint('Notification error: $e');
-    }
+    try { _showBookingNotification(data); } catch (e) { debugPrint('GoWash notif error: $e'); }
   };
+
+  // GoEat delivery request — broadcast to all drivers
+  DriverSocketService.onGoEatDeliveryRequestGlobal = (data) {
+    HapticFeedback.heavyImpact();
+    _showGoEatModal(data);
+    try { _showGoEatNotification(data); } catch (e) { debugPrint('GoEat notif error: $e'); }
+  };
+
+  // GoEat order accepted by another driver — just acknowledge to suppress future modal
+  DriverSocketService.onGoEatDeliveryAcceptedGlobal = (orderId) {
+    DriverSocketService.instance.acknowledgeGoEatOrder(orderId);
+  };
+
+  // ── FCM: foreground handler (app is open, system does NOT show notification) ──
+  FirebaseMessaging.onMessage.listen((RemoteMessage message) {
+    _handleFcmMessage(message);
+  });
+
+  // ── FCM: background notification tap (app in background → user taps banner) ──
+  FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
+    // Small delay so the navigator is ready after coming to foreground
+    Future.delayed(const Duration(milliseconds: 600), () => _handleFcmMessage(message));
+  });
+
+  // ── FCM: cold-start from notification tap (app was killed) ──
+  final RemoteMessage? initialMessage =
+      await FirebaseMessaging.instance.getInitialMessage();
+  if (initialMessage != null) {
+    // Will be handled in Go212DriverApp.initState once navigator is ready
+    _pendingFcmMessage = initialMessage;
+  }
 
   runApp(const Go212DriverApp());
 
@@ -476,6 +687,41 @@ void main() async {
 
   // Refresh token when it rotates
   FirebaseMessaging.instance.onTokenRefresh.listen((_) => _registerFcmToken());
+}
+
+/// Pending FCM message from cold-start notification tap
+RemoteMessage? _pendingFcmMessage;
+
+/// Handle an FCM message by routing to the correct modal based on data.type
+void _handleFcmMessage(RemoteMessage message) {
+  final type = message.data['type'] ?? '';
+  if (type == 'GOEAT_DELIVERY_REQUEST') {
+    final data = Map<String, dynamic>.from(message.data);
+    final orderId = data['orderId']?.toString() ?? '';
+    if (orderId.isEmpty) return;
+    if (DriverSocketService.instance.isGoEatOrderShown(orderId)) return;
+    DriverSocketService.instance.acknowledgeGoEatOrder(orderId);
+    HapticFeedback.heavyImpact();
+    final nav = navigatorKey.currentState;
+    if (nav != null) {
+      _showGoEatModal(data);
+    } else {
+      _pendingFcmMessage = RemoteMessage(
+        data: {'type': 'GOEAT_DELIVERY_REQUEST', ...data},
+      );
+    }
+  } else if (type == 'booking_assigned') {
+    final data = Map<String, dynamic>.from(message.data);
+    final bookingId = data['bookingId']?.toString() ?? '';
+    if (bookingId.isEmpty) return;
+    HapticFeedback.heavyImpact();
+    final nav = navigatorKey.currentState;
+    if (nav != null) {
+      _showBookingModal(data);
+    } else {
+      _pendingNotificationData = data;
+    }
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -494,13 +740,27 @@ class _Go212DriverAppState extends State<Go212DriverApp>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
 
-    // Cold-start from notification tap — wait for splash to finish navigating
+    // Cold-start from local notification tap
     if (_pendingNotificationData != null) {
       Future.delayed(const Duration(milliseconds: 3500), () {
         if (_pendingNotificationData != null) {
-          _showBookingModal(_pendingNotificationData!);
+          final data = _pendingNotificationData!;
           _pendingNotificationData = null;
+          if (data['_type'] == 'goeat') {
+            _showGoEatModal(data);
+          } else {
+            _showBookingModal(data);
+          }
         }
+      });
+    }
+
+    // Cold-start from FCM notification tap
+    if (_pendingFcmMessage != null) {
+      final msg = _pendingFcmMessage!;
+      _pendingFcmMessage = null;
+      Future.delayed(const Duration(milliseconds: 3500), () {
+        _handleFcmMessage(msg);
       });
     }
   }
@@ -770,4 +1030,301 @@ class _BookingModalPageState extends State<_BookingModalPage>
           style: GoogleFonts.inter(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600))),
     ]),
   );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// GoEat DELIVERY REQUEST MODAL
+// ─────────────────────────────────────────────────────────────────────────────
+class _GoEatModalPage extends StatefulWidget {
+  final Map<String, dynamic> data;
+  final VoidCallback onAccept;
+  final VoidCallback onReject;
+  const _GoEatModalPage({required this.data, required this.onAccept, required this.onReject});
+  @override
+  State<_GoEatModalPage> createState() => _GoEatModalPageState();
+}
+
+class _GoEatModalPageState extends State<_GoEatModalPage>
+    with TickerProviderStateMixin {
+  late AnimationController _pulseCtrl;
+  late AnimationController _countdownCtrl;
+  int _countdown = 30;
+  bool _dismissed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _pulseCtrl = AnimationController(
+        vsync: this, duration: const Duration(seconds: 2))..repeat(reverse: true);
+    _countdownCtrl = AnimationController(
+        vsync: this, duration: const Duration(seconds: 30));
+    _countdownCtrl.forward();
+    _countdownCtrl.addListener(() {
+      final rem = 30 - (_countdownCtrl.value * 30).floor();
+      if (mounted && rem != _countdown) {
+        setState(() => _countdown = rem);
+        if (rem <= 0 && !_dismissed) _dismiss(accept: false);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _pulseCtrl.dispose();
+    _countdownCtrl.dispose();
+    super.dispose();
+  }
+
+  void _dismiss({required bool accept}) {
+    if (_dismissed) return;
+    _dismissed = true;
+    if (accept) widget.onAccept(); else widget.onReject();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final restName  = widget.data['restaurantName']?.toString()  ?? 'Restaurant';
+    final delivAddr = widget.data['deliveryAddress']?.toString() ?? 'Destination';
+    final clientName = widget.data['clientName']?.toString()  ?? '';
+    final total      = widget.data['total']?.toString() ?? '0';
+    final fee        = double.tryParse(total) ?? 0.0;
+    final rawId      = widget.data['orderId']?.toString() ?? '';
+    final shortId    = rawId.length >= 8 ? rawId.substring(0, 8).toUpperCase() : rawId.toUpperCase();
+
+    const deepOrange  = Color(0xFFE65100);
+    const orange      = Color(0xFFFF6D00);
+    const lightOrange = Color(0xFFFF9E40);
+
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: Column(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          Container(
+            margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(32),
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFF1A0A00), Color(0xFF2D1200), Color(0xFF0F0500)],
+              ),
+              boxShadow: [
+                BoxShadow(color: Colors.black.withOpacity(0.65), blurRadius: 40, offset: const Offset(0, -8))
+              ],
+            ),
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Container(
+                    width: 44, height: 4,
+                    decoration: BoxDecoration(color: Colors.white.withOpacity(0.18), borderRadius: BorderRadius.circular(2)),
+                  ),
+                  const SizedBox(height: 16),
+
+                  // Service badge
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(colors: [orange, deepOrange]),
+                      borderRadius: BorderRadius.circular(30),
+                    ),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Container(width: 7, height: 7, decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle)),
+                      const SizedBox(width: 8),
+                      Text('LIVRAISON GOEAT DISPONIBLE',
+                          style: GoogleFonts.outfit(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 11, letterSpacing: 1.2)),
+                    ]),
+                  ),
+                  const SizedBox(height: 18),
+
+                  // Header row
+                  Row(children: [
+                    AnimatedBuilder(
+                      animation: _pulseCtrl,
+                      builder: (_, __) => Container(
+                        width: 60, height: 60,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: const RadialGradient(colors: [lightOrange, deepOrange]),
+                          boxShadow: [BoxShadow(
+                            color: orange.withOpacity(0.25 + 0.25 * _pulseCtrl.value),
+                            blurRadius: 18 + 14 * _pulseCtrl.value, spreadRadius: 2,
+                          )],
+                        ),
+                        child: const Icon(Icons.delivery_dining_rounded, color: Colors.white, size: 30),
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('Mission GoEat',
+                          style: GoogleFonts.outfit(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 22, letterSpacing: -0.5)),
+                      Text('Confirmez maintenant pour accepter',
+                          style: GoogleFonts.inter(color: lightOrange, fontSize: 12, fontWeight: FontWeight.w600)),
+                    ])),
+                    // Countdown ring
+                    AnimatedBuilder(
+                      animation: _countdownCtrl,
+                      builder: (_, __) => SizedBox(
+                        width: 56, height: 56,
+                        child: Stack(alignment: Alignment.center, children: [
+                          CircularProgressIndicator(
+                            value: 1 - _countdownCtrl.value,
+                            backgroundColor: Colors.white.withOpacity(0.08),
+                            valueColor: AlwaysStoppedAnimation(
+                                _countdown > 10 ? orange : const Color(0xFFFF3D3D)),
+                            strokeWidth: 3.5,
+                          ),
+                          Text('$_countdown',
+                              style: GoogleFonts.outfit(
+                                color: _countdown > 10 ? Colors.white : const Color(0xFFFF3D3D),
+                                fontWeight: FontWeight.w900, fontSize: 17)),
+                        ]),
+                      ),
+                    ),
+                  ]),
+                  const SizedBox(height: 18),
+
+                  // Restaurant & delivery info
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withOpacity(0.06),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: Colors.white.withOpacity(0.1)),
+                    ),
+                    child: Column(children: [
+                      Row(children: [
+                        Container(
+                          width: 32, height: 32,
+                          decoration: BoxDecoration(color: orange.withOpacity(0.2), borderRadius: BorderRadius.circular(10)),
+                          child: const Icon(Icons.restaurant_rounded, color: lightOrange, size: 16),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text('RETRAIT', style: GoogleFonts.inter(color: Colors.white38, fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: 0.8)),
+                          Text(restName, style: GoogleFonts.outfit(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700),
+                              maxLines: 1, overflow: TextOverflow.ellipsis),
+                        ])),
+                      ]),
+                      const SizedBox(height: 10),
+                      Row(children: [
+                        Container(
+                          width: 32, height: 32,
+                          decoration: BoxDecoration(color: orange.withOpacity(0.2), borderRadius: BorderRadius.circular(10)),
+                          child: const Icon(Icons.location_on_rounded, color: lightOrange, size: 16),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text('LIVRAISON', style: GoogleFonts.inter(color: Colors.white38, fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: 0.8)),
+                          Text(delivAddr, style: GoogleFonts.outfit(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+                              maxLines: 2, overflow: TextOverflow.ellipsis),
+                        ])),
+                      ]),
+                      if (clientName.isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        Row(children: [
+                          Container(
+                            width: 32, height: 32,
+                            decoration: BoxDecoration(color: orange.withOpacity(0.2), borderRadius: BorderRadius.circular(10)),
+                            child: const Icon(Icons.person_rounded, color: lightOrange, size: 16),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text('CLIENT', style: GoogleFonts.inter(color: Colors.white38, fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: 0.8)),
+                            Text(clientName, style: GoogleFonts.outfit(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
+                          ])),
+                        ]),
+                      ],
+                    ]),
+                  ),
+                  const SizedBox(height: 14),
+
+                  // Fee + reference
+                  Row(children: [
+                    Expanded(child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(colors: [deepOrange.withOpacity(0.3), orange.withOpacity(0.15)]),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: orange.withOpacity(0.4)),
+                      ),
+                      child: Column(children: [
+                        Text('FRAIS DE LIVRAISON', style: GoogleFonts.inter(color: Colors.white38, fontSize: 8, fontWeight: FontWeight.w800, letterSpacing: 0.8)),
+                        const SizedBox(height: 4),
+                        Text('${fee.toStringAsFixed(0)} DH',
+                            style: GoogleFonts.outfit(color: lightOrange, fontSize: 24, fontWeight: FontWeight.w900)),
+                      ]),
+                    )),
+                    const SizedBox(width: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(0.05),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: Colors.white.withOpacity(0.1)),
+                      ),
+                      child: Column(children: [
+                        Text('REF', style: GoogleFonts.inter(color: Colors.white38, fontSize: 8, fontWeight: FontWeight.w800, letterSpacing: 0.8)),
+                        const SizedBox(height: 4),
+                        Text('#$shortId', style: GoogleFonts.inter(color: Colors.white54, fontSize: 12, fontWeight: FontWeight.w700)),
+                      ]),
+                    ),
+                  ]),
+                  const SizedBox(height: 20),
+
+                  // Action buttons
+                  Row(children: [
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () => _dismiss(accept: false),
+                        child: Container(
+                          height: 56,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withOpacity(0.07),
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(color: Colors.white.withOpacity(0.12)),
+                          ),
+                          alignment: Alignment.center,
+                          child: Text('Refuser',
+                              style: GoogleFonts.outfit(color: Colors.white54, fontWeight: FontWeight.w700, fontSize: 16)),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      flex: 2,
+                      child: GestureDetector(
+                        onTap: () => _dismiss(accept: true),
+                        child: AnimatedBuilder(
+                          animation: _pulseCtrl,
+                          builder: (_, __) => Container(
+                            height: 56,
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(colors: [lightOrange, orange, deepOrange]),
+                              borderRadius: BorderRadius.circular(18),
+                              boxShadow: [BoxShadow(color: orange.withOpacity(0.45 + 0.15 * _pulseCtrl.value), blurRadius: 18 + 8 * _pulseCtrl.value, offset: const Offset(0, 7))],
+                            ),
+                            alignment: Alignment.center,
+                            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                              const Icon(Icons.delivery_dining_rounded, color: Colors.white, size: 22),
+                              const SizedBox(width: 8),
+                              Text('Accepter',
+                                  style: GoogleFonts.outfit(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 18)),
+                            ]),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ]),
+                ]),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

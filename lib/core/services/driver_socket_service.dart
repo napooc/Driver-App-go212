@@ -27,7 +27,8 @@ class DriverSocketService {
   String? _activeBookingId;
 
   // Track bookings we've already shown to avoid duplicates
-  final Set<String> _shownBookingIds = {};
+  final Set<String> _shownBookingIds    = {};
+  final Set<String> _shownGoEatOrderIds = {};
 
   bool get isConnected => _connected;
 
@@ -35,6 +36,8 @@ class DriverSocketService {
   // ── GLOBAL CALLBACKS ──────────────────────────────────────────────────
   // Set once in main() — fires on ANY screen regardless of navigation state
   static void Function(Map<String, dynamic>)? onBookingAssignedGlobal;
+  static void Function(Map<String, dynamic>)? onGoEatDeliveryRequestGlobal;
+  static void Function(String orderId)? onGoEatDeliveryAcceptedGlobal;
 
   // Per-screen optional callbacks
   void Function(String error)? onError;
@@ -234,6 +237,32 @@ class DriverSocketService {
       }
     });
 
+    // ── GoEat delivery request (broadcast to all drivers) ─────────────
+    _socket!.on('goeat_delivery_request', (raw) {
+      try {
+        final data = Map<String, dynamic>.from(raw as Map);
+        final orderId = data['orderId']?.toString() ?? '';
+        if (orderId.isEmpty) return;
+        if (_shownGoEatOrderIds.contains(orderId)) return;
+        _shownGoEatOrderIds.add(orderId);
+        HapticFeedback.heavyImpact();
+        onGoEatDeliveryRequestGlobal?.call(data);
+      } catch (e) {
+        if (kDebugMode) debugPrint('❌ goeat_delivery_request parse error: $e');
+      }
+    });
+
+    // ── GoEat delivery accepted by another driver → dismiss offer ─────
+    _socket!.on('goeat_delivery_accepted', (raw) {
+      try {
+        final data = Map<String, dynamic>.from(raw as Map);
+        final orderId = data['orderId']?.toString() ?? '';
+        if (orderId.isNotEmpty) {
+          onGoEatDeliveryAcceptedGlobal?.call(orderId);
+        }
+      } catch (_) {}
+    });
+
     // ── Client GPS ────────────────────────────────────────────────────
     _socket!.on('client_location', (data) {
       try {
@@ -294,11 +323,20 @@ class DriverSocketService {
     _activeBookingId = null;
   }
 
-  /// Call when the driver explicitly accepts a booking
-  /// so we don't re-show it from polling
+  /// Call when the driver explicitly accepts a GoWash booking
   void acknowledgeBooking(String bookingId) {
     _shownBookingIds.add(bookingId);
   }
+
+  /// Call when the driver explicitly accepts/rejects a GoEat order
+  void acknowledgeGoEatOrder(String orderId) {
+    _shownGoEatOrderIds.add(orderId);
+  }
+
+  /// Returns true if this GoEat order was already displayed to the driver.
+  /// Used by the FCM handler to avoid showing a duplicate modal when the
+  /// socket path already triggered the accept/reject dialog.
+  bool isGoEatOrderShown(String orderId) => _shownGoEatOrderIds.contains(orderId);
 
   Future<void> _startRealGps(String bookingId) async {
     _stopGps();
@@ -340,5 +378,6 @@ class DriverSocketService {
     _activeBookingId = null;
     _driverId = null;
     _shownBookingIds.clear();
+    _shownGoEatOrderIds.clear();
   }
 }
