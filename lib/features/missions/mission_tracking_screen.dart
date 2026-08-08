@@ -472,10 +472,316 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
     );
   }
 
+  // ── OTP Verification Dialog (GoEat only) ────────────────────────
+  /// Shows a 5-box OTP entry dialog, calls backend /verify-otp,
+  /// returns true if the OTP was accepted, false if cancelled or locked.
+  Future<bool> _showOtpDialog(String orderId) async {
+    final controllers = List.generate(5, (_) => TextEditingController());
+    final focuses = List.generate(5, (_) => FocusNode());
+    // Guard flag: prevents double Navigator.pop / setS-after-dispose crashes
+    bool _popped = false;
+    String? errorMsg;
+    bool loading = false;
+    bool locked = false;
+
+    Future<bool?> submit(StateSetter setS, BuildContext sheetCtx) async {
+      final otp = controllers.map((c) => c.text.trim()).join();
+      if (otp.length != 5) return null;
+      if (_popped) return null;
+      if (!sheetCtx.mounted) return null;
+      setS(() { loading = true; errorMsg = null; });
+
+      try {
+        const storage = FlutterSecureStorage();
+        final token = await storage.read(key: 'access_token');
+        final res = await http.post(
+          Uri.parse('${AppConfig.baseUrl}/api/goeat/driver/orders/$orderId/verify-otp'),
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ${token ?? ""}',
+          },
+          body: jsonEncode({'otp': otp}),
+        ).timeout(const Duration(seconds: 10));
+
+        // Defensive JSON parse — malformed response won't crash the app
+        Map<String, dynamic> body;
+        try {
+          final decoded = jsonDecode(res.body);
+          body = decoded is Map<String, dynamic> ? decoded : {};
+        } catch (_) {
+          if (!_popped && sheetCtx.mounted) {
+            setS(() { loading = false; errorMsg = 'Réponse invalide du serveur'; });
+          }
+          return false;
+        }
+
+        if (res.statusCode == 200 && body['verified'] == true) {
+          return true;
+        }
+
+        final code = body['code']?.toString() ?? '';
+        if (!_popped && sheetCtx.mounted) {
+          if (code == 'OTP_LOCKED' || res.statusCode == 429) {
+            setS(() { locked = true; loading = false; errorMsg = 'Commande verrouillée — contactez l\'admin'; });
+          } else {
+            final raw = body['message'];
+            setS(() { loading = false; errorMsg = raw is String ? raw : 'Code incorrect'; });
+          }
+        }
+        return false;
+      } catch (e) {
+        if (!_popped && sheetCtx.mounted) {
+          setS(() { loading = false; errorMsg = 'Erreur réseau — réessayez'; });
+        }
+        return false;
+      }
+    }
+
+    final result = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,       // ← adapts to keyboard
+      isDismissible: false,
+      enableDrag: false,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) => StatefulBuilder(
+        builder: (sheetCtx, setS) => Padding(
+          // Pushes content above keyboard automatically
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.of(sheetCtx).viewInsets.bottom,
+          ),
+          child: Container(
+            decoration: const BoxDecoration(
+              color: Color(0xFF0F172A),
+              borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+            ),
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
+                child: Form(
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+
+                    // Drag handle
+                    Container(
+                      width: 40, height: 4,
+                      margin: const EdgeInsets.only(bottom: 20),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(0.15),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+
+                    // Shield icon
+                    Container(
+                      width: 52, height: 52,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFFD97706), Color(0xFFB45309)]),
+                        boxShadow: [BoxShadow(
+                          color: const Color(0xFFD97706).withOpacity(0.4),
+                          blurRadius: 16)],
+                      ),
+                      child: const Icon(Icons.shield_rounded, color: Colors.white, size: 24),
+                    ),
+                    const SizedBox(height: 14),
+
+                    Text('Code de sécurité',
+                      style: GoogleFonts.outfit(
+                        fontSize: 18, fontWeight: FontWeight.w800, color: Colors.white)),
+                    const SizedBox(height: 4),
+                    Text('Demandez le code 5 chiffres au client',
+                      style: GoogleFonts.inter(
+                        fontSize: 12, color: Colors.white.withOpacity(0.5)),
+                      textAlign: TextAlign.center),
+                    const SizedBox(height: 20),
+
+                    // 5-digit OTP boxes
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: List.generate(5, (i) => Container(
+                        margin: const EdgeInsets.symmetric(horizontal: 4),
+                        width: 52, height: 60,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF1E293B),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: errorMsg != null
+                                ? const Color(0xFFEF4444).withOpacity(0.7)
+                                : const Color(0xFFD97706).withOpacity(0.4),
+                            width: 1.5,
+                          ),
+                        ),
+                        child: TextFormField(
+                          controller: controllers[i],
+                          focusNode: focuses[i],
+                          enabled: !loading && !locked,
+                          keyboardType: TextInputType.number,
+                          maxLength: 1,
+                          textAlign: TextAlign.center,
+                          style: GoogleFonts.outfit(
+                            fontSize: 26,
+                            fontWeight: FontWeight.w900,
+                            color: const Color(0xFFFBBF24)),
+                          decoration: const InputDecoration(
+                            border: InputBorder.none,
+                            counterText: '',
+                            contentPadding: EdgeInsets.zero),
+                          onChanged: (v) {
+                            if (v.isNotEmpty && i < 4) {
+                              focuses[i + 1].requestFocus();
+                            } else if (v.isEmpty && i > 0) {
+                              focuses[i - 1].requestFocus();
+                            }
+                            // Auto-submit when all 5 digits filled
+                            if (controllers.every((c) => c.text.isNotEmpty)) {
+                              submit(setS, sheetCtx).then((ok) {
+                                // Guard: only pop if not already dismissed
+                                if (ok == true && !_popped && sheetCtx.mounted) {
+                                  _popped = true;
+                                  Navigator.pop(sheetCtx, true);
+                                }
+                              });
+                            }
+                          },
+                        ),
+                      )),
+                    ),
+
+                    // Error banner
+                    if (errorMsg != null) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: locked
+                              ? const Color(0xFF7F1D1D).withOpacity(0.3)
+                              : const Color(0xFFEF4444).withOpacity(0.12),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: locked
+                                ? const Color(0xFFEF4444).withOpacity(0.5)
+                                : const Color(0xFFEF4444).withOpacity(0.25),
+                          ),
+                        ),
+                        child: Row(children: [
+                          Icon(locked ? Icons.lock_rounded : Icons.error_outline_rounded,
+                            size: 14, color: const Color(0xFFEF4444)),
+                          const SizedBox(width: 8),
+                          Expanded(child: Text(errorMsg!,
+                            style: GoogleFonts.inter(
+                              fontSize: 11, color: const Color(0xFFFCA5A5), height: 1.4))),
+                        ]),
+                      ),
+                    ],
+
+                    const SizedBox(height: 20),
+
+                    if (loading)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 8),
+                        child: CircularProgressIndicator(color: Color(0xFFD97706)),
+                      )
+                    else if (!locked) ...[
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFFD97706),
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16)),
+                            elevation: 0,
+                          ),
+                          onPressed: () async {
+                            final ok = await submit(setS, sheetCtx);
+                            if (ok == true && !_popped && sheetCtx.mounted) {
+                              _popped = true;
+                              Navigator.pop(sheetCtx, true);
+                            }
+                          },
+                          child: Text('Confirmer la livraison',
+                            style: GoogleFonts.outfit(
+                              fontSize: 15, fontWeight: FontWeight.w800)),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextButton(
+                        onPressed: () {
+                          if (!_popped && sheetCtx.mounted) {
+                            _popped = true;
+                            Navigator.pop(sheetCtx, false);
+                          }
+                        },
+                        child: Text('Annuler',
+                          style: GoogleFonts.inter(
+                            color: Colors.white.withOpacity(0.4))),
+                      ),
+                    ] else
+                      TextButton(
+                        onPressed: () {
+                          if (!_popped && sheetCtx.mounted) {
+                            _popped = true;
+                            Navigator.pop(sheetCtx, false);
+                          }
+                        },
+                        child: Text('Fermer',
+                          style: GoogleFonts.inter(
+                            color: Colors.white.withOpacity(0.4))),
+                      ),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    // Cleanup controllers/focus nodes
+    for (final c in controllers) c.dispose();
+    for (final f in focuses) f.dispose();
+    return result ?? false;
+  }
+
   // ── Step advancement ──────────────────────────────────────────
   void _advance() async {
     // ── GoEat flow: accepted → enRoute → arrived → delivered ──────
     if (m.service == ServiceType.goEat) {
+      // ── Arrived step: require OTP before marking delivered ───────
+      if (m.currentStep == DeliveryStep.arrived) {
+        final verified = await _showOtpDialog(m.id);
+        if (verified) {
+          _stepCtrl.reverse().then((_) {
+            setState(() {
+              m.currentStep = DeliveryStep.delivered;
+              m.status = MissionStatus.completed;
+              _socket.sendStatus(m.id, 'done');
+              _socket.endMission();
+            });
+            _stepCtrl.forward();
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              content: Row(children: [
+                const Icon(Icons.check_circle_rounded, color: Colors.white),
+                const SizedBox(width: 10),
+                Text('Livraison GoEat confirmée ! +${m.price.toStringAsFixed(0)} DH 🎉',
+                  style: GoogleFonts.outfit(fontWeight: FontWeight.w600, color: Colors.white)),
+              ]),
+              backgroundColor: const Color(0xFF15803D),
+              behavior: SnackBarBehavior.floating,
+              duration: const Duration(seconds: 4),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            ));
+            Future.delayed(const Duration(seconds: 2), () {
+              if (mounted) Navigator.pop(context);
+            });
+          });
+        }
+        return;
+      }
+
       _stepCtrl.reverse().then((_) {
         setState(() {
           switch (m.currentStep) {
@@ -499,35 +805,12 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
               _updateBookingStatus(m.id, 'delivering');
               break;
             case DeliveryStep.arrived:
-              // Mark delivered → backend sets status to pending_verification
-              m.currentStep = DeliveryStep.delivered;
-              m.status = MissionStatus.completed;
-              _socket.sendStatus(m.id, 'done');
-              _updateBookingStatus(m.id, 'delivered');
-              _socket.endMission();
-              break;
+              break; // handled above
             case DeliveryStep.delivered:
               break;
           }
         });
         _stepCtrl.forward();
-        if (m.status == MissionStatus.completed) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Row(children: [
-              const Icon(Icons.check_circle_rounded, color: Colors.white),
-              const SizedBox(width: 10),
-              Text('Livraison GoEat terminée ! +${m.price.toStringAsFixed(0)} DH 🎉',
-                style: GoogleFonts.outfit(fontWeight: FontWeight.w600, color: Colors.white)),
-            ]),
-            backgroundColor: const Color(0xFFE65100),
-            behavior: SnackBarBehavior.floating,
-            duration: const Duration(seconds: 4),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          ));
-          Future.delayed(const Duration(seconds: 2), () {
-            if (mounted) Navigator.pop(context);
-          });
-        }
       });
       return;
     }

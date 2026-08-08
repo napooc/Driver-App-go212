@@ -299,7 +299,7 @@ class _TxCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final isCredit = tx['tx_type'] == 'credit';
     final isPayout = tx['tx_type'] == 'payout';
-    final amount = (tx['amount_dh'] as num? ?? 0).toDouble();
+    final amount = double.tryParse(tx['amount_dh']?.toString() ?? '0') ?? 0.0;
     final desc = tx['description']?.toString() ?? 'Transaction';
     final rest = tx['restaurant_name']?.toString();
     final addr = tx['delivery_address']?.toString();

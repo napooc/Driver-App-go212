@@ -6,7 +6,6 @@ import 'package:driver_app/core/data/driver_store.dart';
 import 'package:driver_app/core/data/models.dart';
 import 'package:driver_app/core/services/driver_socket_service.dart';
 import 'package:driver_app/features/dashboard/dashboard_screen.dart';
-import 'package:driver_app/features/missions/missions_screen.dart';
 import 'package:driver_app/features/history/history_screen.dart';
 import 'package:driver_app/features/wallet/wallet_screen.dart';
 import 'package:driver_app/features/profile/profile_screen.dart';
@@ -31,7 +30,6 @@ class _MainShellState extends State<MainShell> with SingleTickerProviderStateMix
 
   final _screens = const [
     DashboardScreen(),
-    MissionsScreen(),
     HistoryScreen(),
     WalletScreen(),
     ProfileScreen(),
@@ -39,7 +37,6 @@ class _MainShellState extends State<MainShell> with SingleTickerProviderStateMix
 
   final _navItems = const [
     _NavDef(Icons.map_rounded, Icons.map_rounded, 'Carte'),
-    _NavDef(Icons.assignment_rounded, Icons.assignment_outlined, 'Missions'),
     _NavDef(Icons.history_rounded, Icons.history_rounded, 'Historique'),
     _NavDef(Icons.account_balance_wallet_rounded, Icons.account_balance_wallet_outlined, 'Wallet'),
     _NavDef(Icons.person_rounded, Icons.person_outline_rounded, 'Profil'),
@@ -168,15 +165,6 @@ class _MainShellState extends State<MainShell> with SingleTickerProviderStateMix
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
-                // ── Back to Menu button ──
-                GestureDetector(
-                  onTap: () => Navigator.pop(context),
-                  behavior: HitTestBehavior.opaque,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    child: Icon(Icons.grid_view_rounded, size: 22, color: AppColors.textHint),
-                  ),
-                ),
                 // ── Nav items ──
                 ...List.generate(_navItems.length, (i) {
                   final def = _navItems[i];

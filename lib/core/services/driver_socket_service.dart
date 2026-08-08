@@ -21,6 +21,8 @@ class DriverSocketService {
   IO.Socket? _socket;
   StreamSubscription<Position>? _positionStream;
   Timer? _pollTimer;
+  Timer? _locationTimer;   // Always-on GPS → admin live map (5s interval)
+  Position? _lastPosition; // Cache last GPS fix for immediate emit on reconnect
 
   bool _connected = false;
   String? _driverId;
@@ -68,12 +70,16 @@ class DriverSocketService {
       joinDriver(driverId);
       // Also immediately check for any pending bookings
       await checkPendingBookings();
+      // Start always-on GPS if not already running
+      _startAlwaysOnGps();
       return;
     }
 
     await _createSocket();
     // Start HTTP polling as backup (catches missed events + phone-off restarts)
     _startPolling();
+    // Start always-on GPS broadcast to admin live map
+    _startAlwaysOnGps();
   }
 
   // ── START HTTP POLLING ────────────────────────────────────────────────
@@ -88,6 +94,54 @@ class DriverSocketService {
   void stopPolling() {
     _pollTimer?.cancel();
     _pollTimer = null;
+  }
+
+  // ── ALWAYS-ON GPS → ADMIN LIVE MAP ──────────────────────────────────────
+  // Sends driver_location every 5s regardless of booking state
+  // This is what powers the "📡 Livreurs Live" admin dashboard
+  void _startAlwaysOnGps() {
+    _locationTimer?.cancel();
+    _locationTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      _emitDriverLocation();
+    });
+    if (kDebugMode) debugPrint('📡 Always-on GPS started (5s interval)');
+  }
+
+  void _stopAlwaysOnGps() {
+    _locationTimer?.cancel();
+    _locationTimer = null;
+  }
+
+  Future<void> _emitDriverLocation() async {
+    if (_socket == null || !_connected || _driverId == null) return;
+    try {
+      final permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) return;
+
+      // Use last cached position if within 15s (avoid hammering GPS hardware)
+      Position pos;
+      if (_lastPosition != null &&
+          DateTime.now().difference(_lastPosition!.timestamp).inSeconds < 15) {
+        pos = _lastPosition!;
+      } else {
+        pos = await Geolocator.getCurrentPosition(
+          desiredAccuracy: LocationAccuracy.high,
+          timeLimit: const Duration(seconds: 4),
+        );
+        _lastPosition = pos;
+      }
+
+      _socket!.emit('driver_location', {
+        'driverId': _driverId,
+        'lat':     pos.latitude,
+        'lng':     pos.longitude,
+        'heading': pos.heading,
+        'speed':   pos.speed,
+      });
+    } catch (_) {
+      // Silently ignore GPS errors — driver may have location off temporarily
+    }
   }
 
   // ── HTTP: FETCH PENDING BOOKINGS (the key fallback mechanism) ─────────
@@ -370,6 +424,7 @@ class DriverSocketService {
 
   void disconnect() {
     stopPolling();
+    _stopAlwaysOnGps();
     _stopGps();
     _socket?.disconnect();
     _socket?.dispose();
@@ -377,6 +432,7 @@ class DriverSocketService {
     _connected = false;
     _activeBookingId = null;
     _driverId = null;
+    _lastPosition = null;
     _shownBookingIds.clear();
     _shownGoEatOrderIds.clear();
   }

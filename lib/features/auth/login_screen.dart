@@ -3,7 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:driver_app/core/constants/app_colors.dart';
 import 'package:driver_app/core/constants/app_assets.dart';
-import 'package:driver_app/features/menu/driver_menu_screen.dart';
+import 'package:driver_app/features/navigation/main_shell.dart';
 import 'package:driver_app/core/data/driver_store.dart';
 import 'package:driver_app/core/services/driver_socket_service.dart';
 import 'package:http/http.dart' as http;
@@ -21,8 +21,8 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStateMixin {
   final _formKey = GlobalKey<FormState>();
-  final _userCtrl = TextEditingController(text: '+212612345678');
-  final _passCtrl = TextEditingController(text: '12345678');
+  final _userCtrl = TextEditingController();
+  final _passCtrl = TextEditingController();
   bool _obscure = true, _loading = false, _remember = true;
   late AnimationController _animCtrl;
   late Animation<double> _fade;
@@ -59,10 +59,12 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body)['data'];
         
-        // Save token
-        const storage = FlutterSecureStorage();
+        // Save token — use encryptedSharedPreferences for reliability across Android versions
+        const storage = FlutterSecureStorage(
+          aOptions: AndroidOptions(encryptedSharedPreferences: true),
+        );
         await storage.write(key: 'access_token', value: data['access_token']);
-        await storage.write(key: 'refresh_token', value: data['refresh_token']);
+        await storage.write(key: 'refresh_token', value: data['refresh_token'] ?? '');
         
         // Update store
         final user = data['user'];
@@ -82,7 +84,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
 
         if (!mounted) return;
         Navigator.of(context).pushReplacement(PageRouteBuilder(
-          pageBuilder: (_, __, ___) => const DriverMenuScreen(),
+          pageBuilder: (_, __, ___) => const MainShell(),
           transitionsBuilder: (_, a, __, c) => FadeTransition(opacity: a, child: c),
           transitionDuration: const Duration(milliseconds: 500),
         ));
