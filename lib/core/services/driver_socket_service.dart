@@ -1,14 +1,23 @@
 import 'dart:async';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'dart:convert';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:flutter/foundation.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:flutter/services.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:socket_io_client/socket_io_client.dart' as IO;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:driver_app/core/config/app_config.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/data/models.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/data/driver_store.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 
 /// GO212 Driver Socket Service — Singleton
 /// Dual-layer notification:
@@ -45,6 +54,9 @@ class DriverSocketService {
   void Function(String error)? onError;
   void Function(double lat, double lng)? onClientLocation;
   void Function(String bookingId, String status)? onBookingStatusUpdate;
+  /// Fires when vendor accepts a GoEat order with estimated prep time.
+  /// Payload: { orderId, estimatedPrepMinutes, prepAcceptedAt, ... }
+  void Function(Map<String, dynamic> data)? onGoEatOrderAccepted;
 
   // ── LOCATION PERMISSION ───────────────────────────────────────────────
   Future<bool> requestLocationPermission() async {
@@ -70,6 +82,7 @@ class DriverSocketService {
       joinDriver(driverId);
       // Also immediately check for any pending bookings
       await checkPendingBookings();
+      await checkPendingGoEatOrders(); // Check for admin-assigned GoEat orders
       // Start always-on GPS if not already running
       _startAlwaysOnGps();
       return;
@@ -87,6 +100,7 @@ class DriverSocketService {
     _pollTimer?.cancel();
     _pollTimer = Timer.periodic(const Duration(seconds: 20), (_) {
       checkPendingBookings();
+      checkPendingGoEatOrders(); // Also poll GoEat assignments from admin
     });
     if (kDebugMode) debugPrint('⏱️ Polling started every 20s');
   }
@@ -150,7 +164,7 @@ class DriverSocketService {
   Future<void> checkPendingBookings() async {
     if (_driverId == null || _driverId!.isEmpty) return;
     try {
-      const storage = FlutterSecureStorage();
+      final storage = AppStorage.instance;
       final token = await storage.read(key: 'access_token');
       if (token == null) return;
 
@@ -203,6 +217,59 @@ class DriverSocketService {
     }
   }
 
+  // ── HTTP: FETCH PENDING GOEAT ORDERS (fallback for admin-assigned orders) ─
+  // Runs on: startup, app resume, every 20s polling
+  // Shows GoEat delivery request modal if driver has unacknowledged pending orders
+  Future<void> checkPendingGoEatOrders() async {
+    if (_driverId == null || _driverId!.isEmpty) return;
+    try {
+      final storage = AppStorage.instance;
+      final token = await storage.read(key: 'access_token');
+      if (token == null) return;
+
+      final response = await http
+          .get(
+            Uri.parse('${AppConfig.baseUrl}/api/goeat/driver/pending-orders'),
+            headers: {'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(seconds: 8));
+
+      if (response.statusCode == 200) {
+        final body = jsonDecode(response.body);
+        final orders = (body['data'] as List?) ?? [];
+
+        for (final order in orders) {
+          final orderId = order['id']?.toString() ?? order['orderId']?.toString() ?? '';
+          if (orderId.isEmpty) continue;
+          // Already shown — skip to prevent duplicate modals
+          if (_shownGoEatOrderIds.contains(orderId)) continue;
+
+          if (kDebugMode) {
+            debugPrint('🍔 Found unacknowledged GoEat order: $orderId');
+          }
+
+          _shownGoEatOrderIds.add(orderId);
+
+          final data = <String, dynamic>{
+            'orderId': orderId,
+            'restaurantName': order['restaurant_name'],
+            'restaurantAddress': order['restaurant_address'],
+            'clientAddress': order['delivery_address'],
+            'clientName': order['client_name'],
+            'clientPhone': order['client_phone'],
+            'totalPrice': order['total_price'],
+            'items': order['items'],
+          };
+
+          HapticFeedback.heavyImpact();
+          onGoEatDeliveryRequestGlobal?.call(data);
+        }
+      }
+    } catch (e) {
+      if (kDebugMode) debugPrint('❌ checkPendingGoEatOrders error: $e');
+    }
+  }
+
   // ── CONNECT BOOKING ROOM ──────────────────────────────────────────────
   Future<void> connect(String bookingId, {String? token}) async {
     _activeBookingId = bookingId;
@@ -221,7 +288,7 @@ class DriverSocketService {
     _socket = null;
     _connected = false;
 
-    const storage = FlutterSecureStorage();
+    final storage = AppStorage.instance;
     final token = await storage.read(key: 'access_token');
 
     _socket = IO.io(
@@ -248,8 +315,9 @@ class DriverSocketService {
             'join_booking', {'bookingId': _activeBookingId, 'role': 'driver'});
         _startRealGps(_activeBookingId!);
       }
-      // On reconnect, check for any missed bookings
+      // On reconnect, check for any missed bookings (GoWash + GoEat)
       checkPendingBookings();
+      checkPendingGoEatOrders();
     });
 
     // ── BOOKING ASSIGNED (socket real-time, Layer 1) ──────────────────
@@ -315,6 +383,19 @@ class DriverSocketService {
           onGoEatDeliveryAcceptedGlobal?.call(orderId);
         }
       } catch (_) {}
+    });
+
+    // ── GoEat order accepted with prep time (vendor set ETA) ─────────
+    _socket!.on('goeat_order_accepted', (raw) {
+      try {
+        final data = Map<String, dynamic>.from(raw as Map);
+        if (kDebugMode) {
+          debugPrint('🍳 goeat_order_accepted: orderId=${data["orderId"]} prepMins=${data["estimatedPrepMinutes"]}');
+        }
+        onGoEatOrderAccepted?.call(data);
+      } catch (e) {
+        if (kDebugMode) debugPrint('❌ goeat_order_accepted parse error: $e');
+      }
     });
 
     // ── Client GPS ────────────────────────────────────────────────────

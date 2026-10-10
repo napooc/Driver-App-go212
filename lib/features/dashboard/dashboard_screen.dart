@@ -1,21 +1,38 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:flutter/services.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:flutter/foundation.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/constants/app_colors.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/constants/app_assets.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/data/models.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/data/driver_store.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/widgets/map_widget.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/features/missions/mission_tracking_screen.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/services/driver_socket_service.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'dart:async';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'dart:convert';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/config/app_config.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -78,7 +95,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   Future<void> _fetchActiveMissions() async {
     final String baseUrl = AppConfig.baseUrl;
     try {
-      const storage = FlutterSecureStorage();
+      final storage = AppStorage.instance;
       final token = await storage.read(key: 'access_token');
       if (token == null) return;
 
@@ -191,7 +208,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     if (bookingId == null) return;
     final String baseUrl = AppConfig.baseUrl;
     try {
-      const storage = FlutterSecureStorage();
+      final storage = AppStorage.instance;
       final token = await storage.read(key: 'access_token');
       await http.post(
         Uri.parse('$baseUrl/api/v1/gowash/booking/$bookingId/unassign'),
@@ -209,7 +226,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     // 1. Tell backend we accepted so it broadcasts status_update to customer and admin
     final String baseUrl = AppConfig.baseUrl;
     try {
-      const storage = FlutterSecureStorage();
+      final storage = AppStorage.instance;
       final token = await storage.read(key: 'access_token');
       await http.patch(
         Uri.parse('$baseUrl/api/v1/gowash/booking/$bookingId/status'),

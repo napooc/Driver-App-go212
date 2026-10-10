@@ -1,12 +1,20 @@
-import 'dart:convert';
+﻿import 'dart:convert';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:flutter/material.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/constants/app_colors.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/config/app_config.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/data/driver_store.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:intl/intl.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 
 // ──────────────────────────────────────────────────────────────────────────────
 // Model for a single completed delivery from the API
@@ -190,7 +198,7 @@ class _HistoryScreenState extends State<HistoryScreen>
   Future<void> _fetchHistory() async {
     setState(() { _loading = true; _error = null; });
     try {
-      const storage = FlutterSecureStorage();
+      final storage = AppStorage.instance;
       final token = await storage.read(key: 'access_token');
       if (token == null) {
         setState(() { _error = 'Non authentifié'; _loading = false; });

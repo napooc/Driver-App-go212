@@ -52,8 +52,16 @@ class Mission {
   // GoEat GPS coordinates — pickup (restaurant) and delivery (client)
   double? pickupLat, pickupLng;
   double? deliveryLat, deliveryLng;
+  // GoEat vendor-set prep time (for driver ETA countdown)
+  int? estimatedPrepMinutes;
+  DateTime? prepAcceptedAt;
+  // GoEat raw order status string (confirmed / preparing / delivering)
+  String? orderStatus;
 
-  Mission({required this.id, required this.service, required this.clientName, required this.clientPhone, required this.pickupAddress, required this.destinationAddress, required this.scheduledTime, required this.price, required this.distance, required this.estimatedMinutes, this.status = MissionStatus.pending, this.currentStep = DeliveryStep.accepted, List<ChatMessage>? chatMessages, this.acceptedAt, this.enRouteAt, this.clientLat, this.clientLng, this.pickupLat, this.pickupLng, this.deliveryLat, this.deliveryLng}) : chatMessages = chatMessages ?? [];
+  // Alias used in mission_tracking_screen for status checks
+  String get status2 => orderStatus ?? '';
+
+  Mission({required this.id, required this.service, required this.clientName, required this.clientPhone, required this.pickupAddress, required this.destinationAddress, required this.scheduledTime, required this.price, required this.distance, required this.estimatedMinutes, this.status = MissionStatus.pending, this.currentStep = DeliveryStep.accepted, List<ChatMessage>? chatMessages, this.acceptedAt, this.enRouteAt, this.clientLat, this.clientLng, this.pickupLat, this.pickupLng, this.deliveryLat, this.deliveryLng, this.estimatedPrepMinutes, this.prepAcceptedAt, this.orderStatus}) : chatMessages = chatMessages ?? [];
 }
 
 // ── Transaction ──

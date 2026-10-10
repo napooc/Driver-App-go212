@@ -1,19 +1,34 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:flutter/services.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/constants/app_colors.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/data/driver_store.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/data/models.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/services/driver_socket_service.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/features/dashboard/dashboard_screen.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/features/history/history_screen.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/features/wallet/wallet_screen.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/features/profile/profile_screen.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/features/missions/mission_tracking_screen.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/config/app_config.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
+import 'package:driver_app/core/services/app_storage.dart';
 
 class MainShell extends StatefulWidget {
   const MainShell({super.key});
@@ -87,7 +102,7 @@ class _MainShellState extends State<MainShell> with SingleTickerProviderStateMix
     final bookingId = data['bookingId'] as String?;
     if (bookingId == null) return;
     try {
-      const storage = FlutterSecureStorage();
+      final storage = AppStorage.instance;
       final token = await storage.read(key: 'access_token');
       await http.post(
         Uri.parse('${AppConfig.baseUrl}/api/v1/gowash/booking/$bookingId/unassign'),
@@ -103,7 +118,7 @@ class _MainShellState extends State<MainShell> with SingleTickerProviderStateMix
     final price = double.tryParse(data['price']?.toString() ?? '0') ?? 0.0;
 
     try {
-      const storage = FlutterSecureStorage();
+      final storage = AppStorage.instance;
       final token = await storage.read(key: 'access_token');
       await http.patch(
         Uri.parse('${AppConfig.baseUrl}/api/v1/gowash/booking/$bookingId/status'),

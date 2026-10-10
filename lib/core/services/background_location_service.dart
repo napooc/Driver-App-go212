@@ -1,4 +1,4 @@
-// lib/core/services/background_location_service.dart
+﻿// lib/core/services/background_location_service.dart
 //
 // GO212 Driver — Enterprise Background Location Service
 //
@@ -12,15 +12,24 @@
 //   kills in background. HTTP POST is fire-and-forget — much more reliable.
 
 import 'dart:async';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'dart:convert';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'dart:ui';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:flutter_background_service/flutter_background_service.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:driver_app/core/config/app_config.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:workmanager/workmanager.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 
 // ─── WorkManager task name ────────────────────────────────────────────────
 const _kLocationTask = 'go212_driver_location';
@@ -52,7 +61,7 @@ Future<void> _sendLocation() async {
     if (permission == LocationPermission.denied ||
         permission == LocationPermission.deniedForever) return;
 
-    const storage = FlutterSecureStorage();
+    final storage = AppStorage.instance;
     final token = await storage.read(key: 'access_token');
     if (token == null || token.isEmpty) return;
 

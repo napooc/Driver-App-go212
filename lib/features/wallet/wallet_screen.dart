@@ -1,13 +1,22 @@
-import 'dart:convert';
+﻿import 'dart:convert';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:flutter/material.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:flutter/services.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/constants/app_colors.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/data/driver_store.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/config/app_config.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:intl/intl.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 
 class WalletScreen extends StatefulWidget {
   const WalletScreen({super.key});
@@ -45,7 +54,7 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
     if (!silent) setState(() => _loading = true);
     else setState(() => _refreshing = true);
     try {
-      const storage = FlutterSecureStorage();
+      final storage = AppStorage.instance;
       final token = await storage.read(key: 'access_token');
       if (token == null) { setState(() { _loading = false; _refreshing = false; }); return; }
 

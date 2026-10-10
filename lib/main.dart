@@ -1,24 +1,43 @@
 import 'dart:convert';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:flutter/material.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:flutter/services.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:workmanager/workmanager.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:flutter_background_service/flutter_background_service.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:flutter_background_service_android/flutter_background_service_android.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:socket_io_client/socket_io_client.dart' as IO;
 import 'package:driver_app/core/data/driver_store.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/data/models.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/services/driver_socket_service.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/config/app_config.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/theme/app_theme.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/features/splash/splash_screen.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/features/missions/mission_tracking_screen.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 
 /// Root navigator key — shows modals on ANY screen
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
@@ -83,7 +102,7 @@ void callbackDispatcher() {
       );
 
       // Read stored token
-      const storage = FlutterSecureStorage();
+      final storage = AppStorage.instance;
       final token = await storage.read(key: 'access_token');
       if (token == null || token.isEmpty) return true;
 
@@ -293,40 +312,91 @@ Future<void> _doAcceptGoEat(Map<String, dynamic> data) async {
   final clientPhone= data['clientPhone']?.toString() ?? '';
   final total      = double.tryParse(data['total']?.toString() ?? '0') ?? 0.0;
 
-  // GPS coords for 2-leg navigation: Driver → Restaurant → Client
+  // GPS coords for 2-leg navigation: Driver -> Restaurant -> Client
   final pickupLat  = double.tryParse(data['restaurantLat']?.toString()  ?? '');
   final pickupLng  = double.tryParse(data['restaurantLng']?.toString()  ?? '');
   final delivLat   = double.tryParse(data['deliveryLat']?.toString()    ?? '');
   final delivLng   = double.tryParse(data['deliveryLng']?.toString()    ?? '');
 
+  if (orderId.isEmpty) return;
+
+  // Helper: show visible error snackbar
+  void showError(String msg) {
+    final ctx = navigatorKey.currentContext;
+    if (ctx != null && ctx.mounted) {
+      ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(
+        content: Text(msg),
+        backgroundColor: Colors.redAccent,
+        duration: const Duration(seconds: 4),
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ));
+    }
+  }
+
   // 1. Call backend to atomically accept (one driver wins)
   try {
-    const storage = FlutterSecureStorage();
-    final token = await storage.read(key: 'access_token');
-    final res = await http.post(
-      Uri.parse('${AppConfig.baseUrl}/api/goeat/driver/accept/$orderId'),
-      headers: {'Authorization': 'Bearer $token'},
+    const storage = FlutterSecureStorage(
+      aOptions: AndroidOptions(encryptedSharedPreferences: true),
     );
+    String? token = await storage.read(key: 'access_token');
+
+    Future<http.Response> doPost() => http.post(
+      Uri.parse('${AppConfig.baseUrl}/api/goeat/driver/accept/$orderId'),
+      headers: {'Authorization': 'Bearer ${token ?? ''}'},
+    ).timeout(const Duration(seconds: 10));
+
+    var res = await doPost();
+
+    // Auto-refresh token on 401 (expired JWT) then retry once
+    if (res.statusCode == 401) {
+      final refreshTok = await storage.read(key: 'refresh_token');
+      if (refreshTok != null && refreshTok.isNotEmpty) {
+        try {
+          final refreshRes = await http.post(
+            Uri.parse('${AppConfig.baseUrl}/api/v1/auth/refresh'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'refresh_token': refreshTok}),
+          ).timeout(const Duration(seconds: 5));
+          if (refreshRes.statusCode == 200) {
+            final rData = jsonDecode(refreshRes.body);
+            final newToken   = rData['data']?['access_token']  as String?;
+            final newRefresh = rData['data']?['refresh_token'] as String?;
+            if (newToken   != null) { await storage.write(key: 'access_token',  value: newToken);   token = newToken; }
+            if (newRefresh != null) { await storage.write(key: 'refresh_token', value: newRefresh); }
+            res = await doPost(); // retry with fresh token
+          }
+        } catch (_) {}
+      }
+    }
+
     if (res.statusCode == 409) {
       // Another driver was faster
       DriverSocketService.instance.acknowledgeGoEatOrder(orderId);
-      final ctx = navigatorKey.currentContext;
-      if (ctx != null && ctx.mounted) {
-        ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(
-          content: Text('❌ Déjà pris par un autre livreur'),
-          backgroundColor: Colors.redAccent,
-        ));
-      }
+      showError('Deja pris par un autre livreur');
+      return;
+    }
+    if (res.statusCode == 401) {
+      DriverSocketService.instance.acknowledgeGoEatOrder(orderId);
+      showError('Session expiree - reconnectez-vous');
       return;
     }
     if (res.statusCode != 200) {
       DriverSocketService.instance.acknowledgeGoEatOrder(orderId);
+      String errMsg = 'Erreur serveur (${res.statusCode})';
+      try { errMsg = (jsonDecode(res.body)['message'] as String?) ?? errMsg; } catch (_) {}
+      showError(errMsg);
       return;
     }
   } catch (e) {
+    // Network error - do NOT create mission without server confirmation
+    DriverSocketService.instance.acknowledgeGoEatOrder(orderId);
+    showError('Erreur reseau - verifiez votre connexion');
     debugPrint('GoEat accept error: $e');
+    return;
   }
 
+  // 2. Server confirmed 200 - create mission and navigate
   DriverSocketService.instance.acknowledgeGoEatOrder(orderId);
 
   final mission = Mission(
@@ -334,7 +404,7 @@ Future<void> _doAcceptGoEat(Map<String, dynamic> data) async {
     service: ServiceType.goEat,
     clientName:   clientName,
     clientPhone:  clientPhone,
-    pickupAddress: restName + (restAddr.isNotEmpty ? ' · $restAddr' : ''),
+    pickupAddress: restName + (restAddr.isNotEmpty ? ' $restAddr' : ''),
     destinationAddress: delivAddr,
     scheduledTime: DateTime.now(),
     price: total,
@@ -342,6 +412,7 @@ Future<void> _doAcceptGoEat(Map<String, dynamic> data) async {
     estimatedMinutes: 20,
     status: MissionStatus.active,
     currentStep: DeliveryStep.accepted,
+    orderStatus: 'confirmed',
     // GPS coordinates for 2-leg routing
     pickupLat:   pickupLat,
     pickupLng:   pickupLng,
@@ -393,7 +464,7 @@ Future<void> _doReject(Map<String, dynamic> data) async {
   final bookingId = data['bookingId'] as String?;
   if (bookingId == null) return;
   try {
-    const storage = FlutterSecureStorage();
+    final storage = AppStorage.instance;
     final token = await storage.read(key: 'access_token');
     await http.post(
       Uri.parse('${AppConfig.baseUrl}/api/v1/gowash/booking/$bookingId/unassign'),
@@ -407,7 +478,7 @@ Future<void> _doAccept(Map<String, dynamic> data) async {
   final price = double.tryParse(data['price']?.toString() ?? '0') ?? 0.0;
 
   try {
-    const storage = FlutterSecureStorage();
+    final storage = AppStorage.instance;
     final token = await storage.read(key: 'access_token');
     await http.patch(
       Uri.parse('${AppConfig.baseUrl}/api/v1/gowash/booking/$bookingId/status'),
@@ -479,6 +550,33 @@ Future<void> initializeService() async {
 
 @pragma('vm:entry-point')
 void onStart(ServiceInstance service) async {
+  // ── CRITICAL: Initialize notification plugin in THIS isolate ───────────────
+  // flutter_local_notifications requires .initialize() before any .show() call
+  // in every Dart isolate. The main isolate's init is NOT visible here.
+  final FlutterLocalNotificationsPlugin bgNotif =
+      FlutterLocalNotificationsPlugin();
+  const androidInit = AndroidInitializationSettings('ic_notification');
+  await bgNotif.initialize(const InitializationSettings(android: androidInit));
+
+  // Create notification channels in this isolate (needed for Android 8+)
+  final androidPlugin =
+      bgNotif.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
+  await androidPlugin?.createNotificationChannel(
+    const AndroidNotificationChannel(
+      'go212_bookings', 'Commandes GO212',
+      description: 'Nouvelles commandes assignées au chauffeur',
+      importance: Importance.max,
+    ),
+  );
+  await androidPlugin?.createNotificationChannel(
+    const AndroidNotificationChannel(
+      'driver_missions', 'Livraisons GoEat',
+      description: 'Nouvelles livraisons GoEat disponibles',
+      importance: Importance.max,
+    ),
+  );
+
   if (service is AndroidServiceInstance) {
     service.on('setAsForeground').listen((event) {
       service.setAsForegroundService();
@@ -490,7 +588,7 @@ void onStart(ServiceInstance service) async {
 
   // Connect socket in background
   try {
-    const storage = FlutterSecureStorage();
+    final storage = AppStorage.instance;
     final token = await storage.read(key: 'access_token');
     if (token == null) return;
 
@@ -513,7 +611,7 @@ void onStart(ServiceInstance service) async {
 
     bgSocket.onConnect((_) {
       bgSocket.emit('join_driver', {'driverId': driverId});
-      print('🌐 Background service socket connected for driver: $driverId');
+      debugPrint('🌐 Background service socket connected for driver: $driverId');
     });
 
     bgSocket.on('booking_assigned', (data) async {
@@ -523,29 +621,28 @@ void onStart(ServiceInstance service) async {
         final price = double.tryParse(bookingMap['price']?.toString() ?? '0')?.toStringAsFixed(0) ?? '0';
         final veh   = bookingMap['vehicle_type']?.toString() ?? 'Véhicule';
 
-        const androidDetails = AndroidNotificationDetails(
-          'go212_bookings',
-          'Commandes GO212',
-          channelDescription: 'Nouvelles commandes assignées',
-          icon: 'ic_notification',
-          largeIcon: DrawableResourceAndroidBitmap('go212_splash'),
-          color: Color(0xFF007832),
-          importance: Importance.max,
-          priority: Priority.high,
-          fullScreenIntent: true,
-          playSound: true,
-          enableVibration: true,
-        );
-
-        await FlutterLocalNotificationsPlugin().show(
-          DateTime.now().millisecond,
+        await bgNotif.show(
+          DateTime.now().millisecondsSinceEpoch % 2147483647,
           'GO212 — Nouvelle commande $price MAD',
           'Pack $pack · $veh · Confirmer maintenant',
-          const NotificationDetails(android: androidDetails),
+          const NotificationDetails(
+            android: AndroidNotificationDetails(
+              'go212_bookings', 'Commandes GO212',
+              channelDescription: 'Nouvelles commandes assignées',
+              icon: 'ic_notification',
+              largeIcon: DrawableResourceAndroidBitmap('go212_splash'),
+              color: Color(0xFF007832),
+              importance: Importance.max,
+              priority: Priority.high,
+              fullScreenIntent: true,
+              playSound: true,
+              enableVibration: true,
+            ),
+          ),
           payload: jsonEncode(bookingMap),
         );
       } catch (e) {
-        print('Background notification error: $e');
+        debugPrint('Background booking notification error: $e');
       }
     });
 
@@ -558,49 +655,78 @@ void onStart(ServiceInstance service) async {
         final delivAddr = orderData['deliveryAddress']?.toString() ?? 'Livraison';
         final total     = orderData['total']?.toString() ?? '0';
 
-        const androidDetails = AndroidNotificationDetails(
-          'driver_missions',
-          'Livraisons GoEat',
-          channelDescription: 'Nouvelles livraisons GoEat disponibles',
-          icon: 'ic_notification',
-          largeIcon: DrawableResourceAndroidBitmap('go212_splash'),
-          color: Color(0xFFE65100),
-          importance: Importance.max,
-          priority: Priority.high,
-          fullScreenIntent: true,
-          playSound: true,
-          enableVibration: true,
-          ticker: 'Livraison GoEat disponible',
-        );
-
-        await FlutterLocalNotificationsPlugin().show(
-          orderId.isEmpty ? DateTime.now().millisecond : orderId.hashCode,
+        await bgNotif.show(
+          orderId.isEmpty ? DateTime.now().millisecondsSinceEpoch % 2147483647 : orderId.hashCode,
           '🛵 GO212 GoEat — $total DH',
           '$restName → $delivAddr',
-          const NotificationDetails(android: androidDetails),
+          const NotificationDetails(
+            android: AndroidNotificationDetails(
+              'driver_missions', 'Livraisons GoEat',
+              channelDescription: 'Nouvelles livraisons GoEat disponibles',
+              icon: 'ic_notification',
+              largeIcon: DrawableResourceAndroidBitmap('go212_splash'),
+              color: Color(0xFFE65100),
+              importance: Importance.max,
+              priority: Priority.high,
+              fullScreenIntent: true,
+              playSound: true,
+              enableVibration: true,
+              ticker: 'Livraison GoEat disponible',
+            ),
+          ),
           payload: jsonEncode({'type': 'goeat', ...orderData}),
         );
       } catch (e) {
-        print('GoEat background notification error: $e');
+        debugPrint('GoEat background notification error: $e');
       }
     });
 
     bgSocket.connect();
   } catch (e) {
-    print('Background service error: $e');
+    debugPrint('Background service error: $e');
   }
 }
+
 
 // ─────────────────────────────────────────────────────────────────────────────
 // MAIN
 // ─────────────────────────────────────────────────────────────────────────────
-// ── FCM token registration helper ─────────────────────────────────────────
 Future<void> _registerFcmToken() async {
   try {
-    final token = await FirebaseMessaging.instance.getToken();
-    if (token == null) return;
-    const storage = FlutterSecureStorage();
+    // First attempt — get the cached or current token
+    String? token = await FirebaseMessaging.instance.getToken();
+
+    // If null, the cached token may be stale/invalid. Force-delete and regenerate.
+    if (token == null) {
+      await FirebaseMessaging.instance.deleteToken();
+      await Future.delayed(const Duration(seconds: 2));
+      token = await FirebaseMessaging.instance.getToken();
+    }
+
+    if (token == null) return; // Firebase unavailable on this device
+
+    final storage = AppStorage.instance;
     final accessToken = await storage.read(key: 'access_token');
+
+    // ── CRITICAL: Extract driver user_id (sub) from JWT ────────────────────
+    // Without this, the backend stores the FCM token under user_id='anonymous'.
+    // When a booking is assigned, the server queries:
+    //   SELECT token FROM fcm_tokens WHERE user_id = $driver_id
+    // which returns 0 rows → no FCM push → driver never notified when app is killed.
+    String? userId;
+    if (accessToken != null && accessToken.isNotEmpty) {
+      try {
+        final parts = accessToken.split('.');
+        if (parts.length == 3) {
+          final payloadJson = utf8.decode(
+            base64Url.decode(base64Url.normalize(parts[1])),
+          );
+          final payload = jsonDecode(payloadJson) as Map<String, dynamic>;
+          userId = payload['sub']?.toString();
+        }
+      } catch (_) {}
+    }
+
     await http.post(
       Uri.parse('${AppConfig.baseUrl}/api/v1/notifications/register-token'),
       headers: {
@@ -609,15 +735,17 @@ Future<void> _registerFcmToken() async {
       },
       body: jsonEncode({
         'token': token,
+        'user_id': userId ?? 'anonymous',
         'platform': 'android',
         'app': 'driver',
       }),
     );
-    print('✅ Driver FCM token registered: ${token.substring(0, 20)}...');
+    debugPrint('✅ Driver FCM token registered: ${token.substring(0, 20)}... user_id: $userId');
   } catch (e) {
-    print('⚠️  Driver FCM token registration failed: $e');
+    debugPrint('⚠️  Driver FCM token registration failed: $e');
   }
 }
+
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();

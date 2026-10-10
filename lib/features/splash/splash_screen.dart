@@ -1,16 +1,28 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:flutter/services.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/constants/app_colors.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/constants/app_assets.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/features/auth/login_screen.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/features/navigation/main_shell.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/data/driver_store.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/services/driver_socket_service.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:driver_app/core/config/app_config.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'dart:convert';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'dart:math' as math;
 
 class SplashScreen extends StatefulWidget {
@@ -184,9 +196,7 @@ class _SplashScreenState extends State<SplashScreen>
       // ── Last resort: keep driver in if we have any token ──
       // Never send driver to login screen due to an unexpected exception
       try {
-        const storage = FlutterSecureStorage(
-          aOptions: AndroidOptions(encryptedSharedPreferences: true),
-        );
+        final storage = AppStorage.instance;
         final t = await storage.read(key: 'access_token');
         if (t != null && t.isNotEmpty) {
           final user = _decodeJwtPayload(t);

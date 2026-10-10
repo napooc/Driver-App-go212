@@ -1,17 +1,29 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:flutter/services.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/constants/app_colors.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/constants/app_assets.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/features/navigation/main_shell.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/data/driver_store.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/services/driver_socket_service.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'package:flutter/foundation.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 import 'dart:math' as math;
 import 'package:driver_app/core/config/app_config.dart';
+import 'package:driver_app/core/services/app_storage.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -28,6 +40,8 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
   late Animation<double> _fade;
   late Animation<Offset> _slideCard;
 
+  static final _storage = AppStorage.instance;
+
   @override
   void initState() {
     super.initState();
@@ -36,6 +50,31 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     _slideCard = CurvedAnimation(parent: _animCtrl, curve: const Interval(0.2, 1.0, curve: Curves.easeOutCubic))
         .drive(Tween<Offset>(begin: const Offset(0, 0.15), end: Offset.zero));
     _animCtrl.forward();
+    _loadSavedCredentials(); // ← auto-fill saved phone + password
+  }
+
+  // ── Load saved credentials ──────────────────────────────────────
+  Future<void> _loadSavedCredentials() async {
+    try {
+      final savedPhone    = await _storage.read(key: 'saved_phone');
+      final savedPassword = await _storage.read(key: 'saved_password');
+      final savedRemember = await _storage.read(key: 'saved_remember');
+      final remember = savedRemember != 'false'; // default true
+
+      if (savedPhone != null && savedPassword != null && remember) {
+        if (!mounted) return;
+        setState(() {
+          _userCtrl.text = savedPhone;
+          _passCtrl.text = savedPassword;
+          _remember = true;
+        });
+      } else {
+        if (!mounted) return;
+        setState(() => _remember = remember);
+      }
+    } catch (e) {
+      if (kDebugMode) debugPrint('Load credentials error: $e');
+    }
   }
 
   @override
@@ -59,12 +98,19 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body)['data'];
         
-        // Save token — use encryptedSharedPreferences for reliability across Android versions
-        const storage = FlutterSecureStorage(
-          aOptions: AndroidOptions(encryptedSharedPreferences: true),
-        );
-        await storage.write(key: 'access_token', value: data['access_token']);
-        await storage.write(key: 'refresh_token', value: data['refresh_token'] ?? '');
+        await _storage.write(key: 'access_token', value: data['access_token']);
+        await _storage.write(key: 'refresh_token', value: data['refresh_token'] ?? '');
+
+        // ── Save or clear credentials based on checkbox ─────────
+        if (_remember) {
+          await _storage.write(key: 'saved_phone',    value: _userCtrl.text.trim());
+          await _storage.write(key: 'saved_password', value: _passCtrl.text);
+          await _storage.write(key: 'saved_remember', value: 'true');
+        } else {
+          await _storage.delete(key: 'saved_phone');
+          await _storage.delete(key: 'saved_password');
+          await _storage.write(key: 'saved_remember', value: 'false');
+        }
         
         // Update store
         final user = data['user'];
@@ -78,8 +124,6 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
         await DriverSocketService.instance.requestLocationPermission();
 
         // ── CRITICAL: Connect socket IMMEDIATELY after login ──
-        // Must call connectDashboard with the real driverId before navigating
-        // so the driver room is joined before admin can assign any booking
         await DriverSocketService.instance.connectDashboard(user['id'].toString());
 
         if (!mounted) return;
@@ -117,6 +161,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
       if (mounted) setState(() => _loading = false);
     }
   }
+
 
   @override
   Widget build(BuildContext context) {
