@@ -1,23 +1,14 @@
 import 'dart:async';
 import 'package:driver_app/core/services/app_storage.dart';
 import 'dart:convert';
-import 'package:driver_app/core/services/app_storage.dart';
 import 'package:flutter/foundation.dart';
-import 'package:driver_app/core/services/app_storage.dart';
 import 'package:flutter/services.dart';
-import 'package:driver_app/core/services/app_storage.dart';
-import 'package:socket_io_client/socket_io_client.dart' as IO;
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:driver_app/core/services/app_storage.dart';
+import 'package:socket_io_client/socket_io_client.dart' as io;
 import 'package:geolocator/geolocator.dart';
-import 'package:driver_app/core/services/app_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:driver_app/core/config/app_config.dart';
-import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/data/models.dart';
-import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/data/driver_store.dart';
-import 'package:driver_app/core/services/app_storage.dart';
 
 /// GO212 Driver Socket Service — Singleton
 /// Dual-layer notification:
@@ -27,10 +18,10 @@ class DriverSocketService {
   DriverSocketService._();
   static final instance = DriverSocketService._();
 
-  IO.Socket? _socket;
+  io.Socket? _socket;
   StreamSubscription<Position>? _positionStream;
   Timer? _pollTimer;
-  Timer? _locationTimer;   // Always-on GPS → admin live map (5s interval)
+  Timer? _locationTimer; // Always-on GPS → admin live map (5s interval)
   Position? _lastPosition; // Cache last GPS fix for immediate emit on reconnect
 
   bool _connected = false;
@@ -38,11 +29,10 @@ class DriverSocketService {
   String? _activeBookingId;
 
   // Track bookings we've already shown to avoid duplicates
-  final Set<String> _shownBookingIds    = {};
+  final Set<String> _shownBookingIds = {};
   final Set<String> _shownGoEatOrderIds = {};
 
   bool get isConnected => _connected;
-
 
   // ── GLOBAL CALLBACKS ──────────────────────────────────────────────────
   // Set once in main() — fires on ANY screen regardless of navigation state
@@ -54,6 +44,7 @@ class DriverSocketService {
   void Function(String error)? onError;
   void Function(double lat, double lng)? onClientLocation;
   void Function(String bookingId, String status)? onBookingStatusUpdate;
+
   /// Fires when vendor accepts a GoEat order with estimated prep time.
   /// Payload: { orderId, estimatedPrepMinutes, prepAcceptedAt, ... }
   void Function(Map<String, dynamic> data)? onGoEatOrderAccepted;
@@ -65,8 +56,7 @@ class DriverSocketService {
       if (perm == LocationPermission.denied) {
         perm = await Geolocator.requestPermission();
       }
-      return perm != LocationPermission.deniedForever &&
-          perm != LocationPermission.denied;
+      return perm != LocationPermission.deniedForever && perm != LocationPermission.denied;
     } catch (_) {
       return false;
     }
@@ -131,7 +121,9 @@ class DriverSocketService {
     try {
       final permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) return;
+          permission == LocationPermission.deniedForever) {
+        return;
+      }
 
       // Use last cached position if within 15s (avoid hammering GPS hardware)
       Position pos;
@@ -148,10 +140,10 @@ class DriverSocketService {
 
       _socket!.emit('driver_location', {
         'driverId': _driverId,
-        'lat':     pos.latitude,
-        'lng':     pos.longitude,
+        'lat': pos.latitude,
+        'lng': pos.longitude,
         'heading': pos.heading,
-        'speed':   pos.speed,
+        'speed': pos.speed,
       });
     } catch (_) {
       // Silently ignore GPS errors — driver may have location off temporarily
@@ -164,16 +156,14 @@ class DriverSocketService {
   Future<void> checkPendingBookings() async {
     if (_driverId == null || _driverId!.isEmpty) return;
     try {
-      final storage = AppStorage.instance;
+      const storage = AppStorage.instance;
       final token = await storage.read(key: 'access_token');
       if (token == null) return;
 
-      final response = await http
-          .get(
-            Uri.parse('${AppConfig.baseUrl}/api/v1/gowash/driver/bookings/active'),
-            headers: {'Authorization': 'Bearer $token'},
-          )
-          .timeout(const Duration(seconds: 8));
+      final response = await http.get(
+        Uri.parse('${AppConfig.baseUrl}/api/v1/gowash/driver/bookings/active'),
+        headers: {'Authorization': 'Bearer $token'},
+      ).timeout(const Duration(seconds: 8));
 
       if (response.statusCode == 200) {
         final body = jsonDecode(response.body);
@@ -223,16 +213,14 @@ class DriverSocketService {
   Future<void> checkPendingGoEatOrders() async {
     if (_driverId == null || _driverId!.isEmpty) return;
     try {
-      final storage = AppStorage.instance;
+      const storage = AppStorage.instance;
       final token = await storage.read(key: 'access_token');
       if (token == null) return;
 
-      final response = await http
-          .get(
-            Uri.parse('${AppConfig.baseUrl}/api/goeat/driver/pending-orders'),
-            headers: {'Authorization': 'Bearer $token'},
-          )
-          .timeout(const Duration(seconds: 8));
+      final response = await http.get(
+        Uri.parse('${AppConfig.baseUrl}/api/goeat/driver/pending-orders'),
+        headers: {'Authorization': 'Bearer $token'},
+      ).timeout(const Duration(seconds: 8));
 
       if (response.statusCode == 200) {
         final body = jsonDecode(response.body);
@@ -288,12 +276,12 @@ class DriverSocketService {
     _socket = null;
     _connected = false;
 
-    final storage = AppStorage.instance;
+    const storage = AppStorage.instance;
     final token = await storage.read(key: 'access_token');
 
-    _socket = IO.io(
+    _socket = io.io(
       AppConfig.socketUrl,
-      IO.OptionBuilder()
+      io.OptionBuilder()
           .setTransports(['websocket', 'polling'])
           .setPath('/socket.io/')
           .setAuth({'token': token != null ? 'Bearer $token' : ''})
@@ -311,8 +299,7 @@ class DriverSocketService {
         joinDriver(_driverId!);
       }
       if (_activeBookingId != null) {
-        _socket!.emit(
-            'join_booking', {'bookingId': _activeBookingId, 'role': 'driver'});
+        _socket!.emit('join_booking', {'bookingId': _activeBookingId, 'role': 'driver'});
         _startRealGps(_activeBookingId!);
       }
       // On reconnect, check for any missed bookings (GoWash + GoEat)
@@ -390,7 +377,8 @@ class DriverSocketService {
       try {
         final data = Map<String, dynamic>.from(raw as Map);
         if (kDebugMode) {
-          debugPrint('🍳 goeat_order_accepted: orderId=${data["orderId"]} prepMins=${data["estimatedPrepMinutes"]}');
+          debugPrint(
+              '🍳 goeat_order_accepted: orderId=${data["orderId"]} prepMins=${data["estimatedPrepMinutes"]}');
         }
         onGoEatOrderAccepted?.call(data);
       } catch (e) {
@@ -442,11 +430,9 @@ class DriverSocketService {
     _socket!.emit('status_update', {'bookingId': bookingId, 'status': status});
   }
 
-  void sendStatusWithData(
-      String bookingId, String status, Map<String, dynamic> extra) {
+  void sendStatusWithData(String bookingId, String status, Map<String, dynamic> extra) {
     if (_socket == null || !_connected) return;
-    _socket!.emit(
-        'status_update', {'bookingId': bookingId, 'status': status, ...extra});
+    _socket!.emit('status_update', {'bookingId': bookingId, 'status': status, ...extra});
   }
 
   void sendDriverLocation(String bookingId, double lat, double lng) {
@@ -478,24 +464,21 @@ class DriverSocketService {
     final ok = await requestLocationPermission();
     if (!ok) return;
     try {
-      final pos = await Geolocator.getCurrentPosition(
-          desiredAccuracy: LocationAccuracy.high);
+      final pos = await Geolocator.getCurrentPosition(desiredAccuracy: LocationAccuracy.high);
       _sendPosition(bookingId, pos.latitude, pos.longitude, pos.heading);
       _positionStream = Geolocator.getPositionStream(
-        locationSettings: const LocationSettings(
-            accuracy: LocationAccuracy.high, distanceFilter: 5),
-      ).listen(
-          (p) => _sendPosition(bookingId, p.latitude, p.longitude, p.heading));
+        locationSettings:
+            const LocationSettings(accuracy: LocationAccuracy.high, distanceFilter: 5),
+      ).listen((p) => _sendPosition(bookingId, p.latitude, p.longitude, p.heading));
     } catch (e) {
       if (kDebugMode) debugPrint('❌ GPS error: $e');
     }
   }
 
-  void _sendPosition(
-      String bookingId, double lat, double lng, double heading) {
+  void _sendPosition(String bookingId, double lat, double lng, double heading) {
     if (_socket == null || !_connected) return;
-    _socket!.emit('location_update',
-        {'bookingId': bookingId, 'lat': lat, 'lng': lng, 'heading': heading});
+    _socket!.emit(
+        'location_update', {'bookingId': bookingId, 'lat': lat, 'lng': lng, 'heading': heading});
   }
 
   void _stopGps() {

@@ -10,7 +10,7 @@ class StepProgressHorizontal extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final steps = DeliveryStep.values;
+    const steps = DeliveryStep.values;
 
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
@@ -19,7 +19,7 @@ class StepProgressHorizontal extends StatelessWidget {
         borderRadius: BorderRadius.circular(20),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.04),
+            color: Colors.black.withValues(alpha: 0.04),
             blurRadius: 10,
             offset: const Offset(0, 4),
           ),
@@ -146,7 +146,7 @@ class _StepNodeState extends State<_StepNode> with SingleTickerProviderStateMixi
         boxShadow: widget.isCurrent
             ? [
                 BoxShadow(
-                  color: AppColors.primary.withOpacity(0.3),
+                  color: AppColors.primary.withValues(alpha: 0.3),
                   blurRadius: 8,
                   spreadRadius: 2,
                 )

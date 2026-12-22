@@ -1,4 +1,4 @@
-﻿// lib/core/services/background_location_service.dart
+// lib/core/services/background_location_service.dart
 //
 // GO212 Driver — Enterprise Background Location Service
 //
@@ -14,41 +14,31 @@
 import 'dart:async';
 import 'package:driver_app/core/services/app_storage.dart';
 import 'dart:convert';
-import 'package:driver_app/core/services/app_storage.dart';
-import 'dart:ui';
-import 'package:driver_app/core/services/app_storage.dart';
 import 'package:flutter_background_service/flutter_background_service.dart';
-import 'package:driver_app/core/services/app_storage.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:driver_app/core/services/app_storage.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:driver_app/core/services/app_storage.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:driver_app/core/services/app_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:driver_app/core/config/app_config.dart';
-import 'package:driver_app/core/services/app_storage.dart';
 import 'package:workmanager/workmanager.dart';
-import 'package:driver_app/core/services/app_storage.dart';
 
 // ─── WorkManager task name ────────────────────────────────────────────────
 const _kLocationTask = 'go212_driver_location';
 
 // ─── Notification channel for persistent foreground notification ──────────
-const _kNotifChannelId   = 'go212_tracking';
+const _kNotifChannelId = 'go212_tracking';
 const _kNotifChannelName = 'GO212 — Suivi actif';
-const _kNotifId          = 888;
+const _kNotifId = 888;
 
 // ─── Flutter Background Service isolate entry point ───────────────────────
 // This runs in a separate Dart isolate — cannot access Flutter UI
 @pragma('vm:entry-point')
-void backgroundServiceEntryPoint() {
-  final service = FlutterBackgroundService();
-  service.on('stopService').listen((_) => service.stopSelf());
-
-  // Send GPS every 10 seconds
-  Timer.periodic(const Duration(seconds: 10), (_) async {
-    if (!(await service.isRunning())) return;
+void backgroundServiceEntryPoint(ServiceInstance service) {
+  late final Timer timer;
+  service.on('stopService').listen((_) {
+    timer.cancel();
+    service.stopSelf();
+  });
+  timer = Timer.periodic(const Duration(seconds: 10), (_) async {
     await _sendLocation();
     service.invoke('location_tick', {'ts': DateTime.now().toIso8601String()});
   });
@@ -58,10 +48,11 @@ void backgroundServiceEntryPoint() {
 Future<void> _sendLocation() async {
   try {
     final permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied ||
-        permission == LocationPermission.deniedForever) return;
+    if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) {
+      return;
+    }
 
-    final storage = AppStorage.instance;
+    const storage = AppStorage.instance;
     final token = await storage.read(key: 'access_token');
     if (token == null || token.isEmpty) return;
 
@@ -70,19 +61,21 @@ Future<void> _sendLocation() async {
       timeLimit: const Duration(seconds: 8),
     );
 
-    await http.post(
-      Uri.parse('${AppConfig.baseUrl}/api/v1/drivers/location'),
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer $token',
-      },
-      body: jsonEncode({
-        'lat':     pos.latitude,
-        'lng':     pos.longitude,
-        'heading': pos.heading,
-        'speed':   pos.speed,
-      }),
-    ).timeout(const Duration(seconds: 6));
+    await http
+        .post(
+          Uri.parse('${AppConfig.baseUrl}/api/v1/drivers/location'),
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $token',
+          },
+          body: jsonEncode({
+            'lat': pos.latitude,
+            'lng': pos.longitude,
+            'heading': pos.heading,
+            'speed': pos.speed,
+          }),
+        )
+        .timeout(const Duration(seconds: 6));
   } catch (_) {
     // Silently ignore — network errors should not crash the background isolate
   }
@@ -175,8 +168,7 @@ class BackgroundLocationService {
       showBadge: false,
     );
     await plugin
-        .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin>()
+        .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
         ?.createNotificationChannel(androidChannel);
   }
 }

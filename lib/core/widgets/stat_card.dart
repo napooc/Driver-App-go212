@@ -9,7 +9,14 @@ class StatCard extends StatelessWidget {
   final Color? iconColor;
   final Widget? trailing;
 
-  const StatCard({super.key, required this.title, required this.value, this.subtitle, required this.icon, this.iconColor, this.trailing});
+  const StatCard(
+      {super.key,
+      required this.title,
+      required this.value,
+      this.subtitle,
+      required this.icon,
+      this.iconColor,
+      this.trailing});
 
   @override
   Widget build(BuildContext context) {
@@ -18,7 +25,12 @@ class StatCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(20),
-        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 12, offset: const Offset(0, 4))],
+        boxShadow: [
+          BoxShadow(
+              color: Colors.black.withValues(alpha: 0.04),
+              blurRadius: 12,
+              offset: const Offset(0, 4))
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -34,15 +46,24 @@ class StatCard extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Expanded(child: Text(value, style: GoogleFonts.inter(fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.text))),
+              Expanded(
+                  child: Text(value,
+                      style: GoogleFonts.inter(
+                          fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.text))),
               Container(
-                width: 36, height: 36,
-                decoration: BoxDecoration(color: (iconColor ?? AppColors.primary).withOpacity(0.1), borderRadius: BorderRadius.circular(10)),
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                    color: (iconColor ?? AppColors.primary).withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(10)),
                 child: Icon(icon, size: 18, color: iconColor ?? AppColors.primary),
               ),
             ],
           ),
-          if (subtitle != null) ...[const SizedBox(height: 4), Text(subtitle!, style: GoogleFonts.inter(fontSize: 12, color: AppColors.textSecondary))],
+          if (subtitle != null) ...[
+            const SizedBox(height: 4),
+            Text(subtitle!, style: GoogleFonts.inter(fontSize: 12, color: AppColors.textSecondary))
+          ],
         ],
       ),
     );

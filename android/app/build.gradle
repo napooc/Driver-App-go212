@@ -25,7 +25,7 @@ if (flutterVersionName == null) {
 
 android {
     namespace "com.go212.drivera"
-    compileSdk 35
+    compileSdk 36
     ndkVersion "27.0.12077973"
 
     compileOptions {
@@ -45,7 +45,7 @@ android {
 
     defaultConfig {
         applicationId "com.go212.drivera"
-        minSdkVersion 21
+        minSdkVersion flutter.minSdkVersion
         targetSdkVersion flutter.targetSdkVersion
         multiDexEnabled true
         versionCode flutterVersionCode.toInteger()

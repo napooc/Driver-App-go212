@@ -1,24 +1,16 @@
-﻿import 'package:flutter/material.dart';
+import 'package:driver_app/core/widgets/driver_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:driver_app/core/services/app_storage.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/constants/app_colors.dart';
-import 'package:driver_app/core/services/app_storage.dart';
-import 'package:driver_app/core/constants/app_assets.dart';
-import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/data/driver_store.dart';
-import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/features/auth/login_screen.dart';
-import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/features/profile/help_support_screen.dart';
-import 'package:driver_app/core/services/app_storage.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/services/driver_socket_service.dart';
-import 'package:driver_app/core/services/app_storage.dart';
 
 class ProfileScreen extends StatelessWidget {
-  const ProfileScreen({super.key});
+  final bool? available;
+  const ProfileScreen({super.key, this.available});
 
   @override
   Widget build(BuildContext context) {
@@ -27,122 +19,45 @@ class ProfileScreen extends StatelessWidget {
       backgroundColor: AppColors.background,
       body: CustomScrollView(
         slivers: [
-          // ── Premium Profile Header ──
+          const SliverToBoxAdapter(child: PageTitle('Profil')),
           SliverToBoxAdapter(
-            child: Container(
-              decoration: const BoxDecoration(
-                gradient: AppColors.gradientPrimary,
-                borderRadius: BorderRadius.vertical(bottom: Radius.circular(32)),
-              ),
-              child: SafeArea(
-                bottom: false,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-                  child: Column(children: [
-                    // Header row
+              child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Panel(Column(children: [
                     Row(children: [
-                      Text(
-                        'Mon Profil',
-                        style: GoogleFonts.outfit(
-                          fontSize: 22, fontWeight: FontWeight.w800, color: Colors.white),
-                      ),
-                      const Spacer(),
-                      // Online status badge
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.15),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: Colors.white.withOpacity(0.25)),
-                        ),
-                        child: Row(mainAxisSize: MainAxisSize.min, children: [
-                          Container(
-                            width: 7, height: 7,
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF00FF7F),
-                              shape: BoxShape.circle,
-                              boxShadow: [BoxShadow(
-                                color: const Color(0xFF00FF7F).withOpacity(0.6),
-                                blurRadius: 6)],
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            'EN LIGNE',
-                            style: GoogleFonts.inter(
-                              fontSize: 10, fontWeight: FontWeight.w800,
-                              color: Colors.white, letterSpacing: 0.8),
-                          ),
-                        ]),
-                      ),
+                      const CircleAvatar(
+                          radius: 25,
+                          backgroundColor: AppColors.softGreen,
+                          child: Icon(Icons.person_outline, color: AppColors.primary, size: 28)),
+                      const SizedBox(width: 14),
+                      Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(store.driverName ?? 'Chauffeur',
+                            style: Theme.of(context).textTheme.headlineMedium),
+                        Text(store.driverPhone ?? ''),
+                        if (available != null)
+                          Pill(available! ? 'En ligne' : 'Hors ligne',
+                              tint: available! ? AppColors.primaryDark : AppColors.textSecondary)
+                      ]))
                     ]),
-                    const SizedBox(height: 28),
-
-                    // Avatar
-                    Container(
-                      width: 88, height: 88,
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(26),
-                        border: Border.all(color: AppColors.gold.withOpacity(0.6), width: 2.5),
-                        boxShadow: [BoxShadow(
-                          color: Colors.black.withOpacity(0.2),
-                          blurRadius: 20, offset: const Offset(0, 8))],
-                      ),
-                      padding: const EdgeInsets.all(5),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(20),
-                        child: Image.asset(AppAssets.logo, fit: BoxFit.cover),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-
-                    // Name
-                    Text(
-                      store.driverName ?? 'Driver GO212',
-                      style: GoogleFonts.outfit(
-                        fontSize: 22, fontWeight: FontWeight.w800, color: Colors.white),
-                    ),
-                    const SizedBox(height: 3),
-                    // Phone
-                    Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                      const Icon(Icons.phone_rounded, size: 13, color: Colors.white60),
-                      const SizedBox(width: 5),
-                      Text(
-                        store.driverPhone ?? '',
-                        style: GoogleFonts.inter(fontSize: 13, color: Colors.white.withOpacity(0.75)),
-                      ),
-                    ]),
-                    const SizedBox(height: 20),
-
-                    // Stats row
+                    const Divider(height: 30),
                     Row(children: [
-                      _PStat('${store.driverRating}', 'Note', Icons.star_rounded),
-                      _Divider(),
-                      _PStat('${store.totalCompleted}', 'Courses', Icons.motorcycle_rounded),
-                      _Divider(),
-                      _PStat('${store.totalEarnings.toStringAsFixed(0)}', 'MAD', Icons.payments_rounded),
-                      _Divider(),
-                      _PStat('GO212', 'Driver', Icons.workspace_premium_rounded),
-                    ]),
-                  ]),
-                ),
-              ),
-            ),
-          ),
-
+                      Metric('Note', '${store.driverRating}'),
+                      Metric('Terminées', '${store.totalCompleted}'),
+                      Metric('Gains', dh(store.totalEarnings))
+                    ])
+                  ])))),
           // ── Menu Items ──
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(20, 24, 20, 30),
             sliver: SliverList(
               delegate: SliverChildListDelegate([
-
-                _SectionTitle('COMPTE'),
+                _sectionTitle('COMPTE'),
                 const SizedBox(height: 12),
                 _InfoCard(store),
                 const SizedBox(height: 20),
 
-                _SectionTitle('SUPPORT'),
+                _sectionTitle('SUPPORT'),
                 const SizedBox(height: 12),
                 _MenuItem(
                   Icons.help_outline_rounded,
@@ -150,8 +65,7 @@ class ProfileScreen extends StatelessWidget {
                   'FAQ, contact GO212',
                   AppColors.info,
                   () => Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const HelpSupportScreen())),
+                      context, MaterialPageRoute(builder: (_) => const HelpSupportScreen())),
                 ),
                 const SizedBox(height: 20),
 
@@ -168,7 +82,7 @@ class ProfileScreen extends StatelessWidget {
 
                 Center(
                   child: Text(
-                    'GO212 Driver · v1.2.0 · Casablanca 🇲🇦',
+                    'GO212 Driver',
                     style: GoogleFonts.inter(fontSize: 11, color: AppColors.textHint),
                   ),
                 ),
@@ -180,13 +94,15 @@ class ProfileScreen extends StatelessWidget {
     );
   }
 
-  Widget _SectionTitle(String t) => Padding(
-    padding: const EdgeInsets.only(left: 4),
-    child: Text(t,
-      style: GoogleFonts.inter(
-        fontSize: 11, fontWeight: FontWeight.w800,
-        color: AppColors.textHint, letterSpacing: 1.2)),
-  );
+  Widget _sectionTitle(String t) => Padding(
+        padding: const EdgeInsets.only(left: 4),
+        child: Text(t,
+            style: GoogleFonts.inter(
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                color: AppColors.textHint,
+                letterSpacing: 1.2)),
+      );
 
   void _logout(BuildContext context) {
     showDialog(
@@ -195,21 +111,19 @@ class ProfileScreen extends StatelessWidget {
         backgroundColor: AppColors.surface,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         title: Text('Déconnexion',
-          style: GoogleFonts.outfit(fontWeight: FontWeight.w800, color: AppColors.text)),
-        content: Text(
-          'Êtes-vous sûr de vouloir vous déconnecter de GO212 Driver ?',
-          style: GoogleFonts.inter(fontSize: 14, color: AppColors.textSecondary)),
+            style: GoogleFonts.outfit(fontWeight: FontWeight.w800, color: AppColors.text)),
+        content: Text('Êtes-vous sûr de vouloir vous déconnecter de GO212 Driver ?',
+            style: GoogleFonts.inter(fontSize: 14, color: AppColors.textSecondary)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: Text('Annuler',
-              style: GoogleFonts.inter(color: AppColors.textSecondary)),
+            child: Text('Annuler', style: GoogleFonts.inter(color: AppColors.textSecondary)),
           ),
           ElevatedButton(
             onPressed: () async {
               Navigator.pop(ctx);
               // Clear stored credentials securely
-              final storage = AppStorage.instance;
+              const storage = AppStorage.instance;
               await storage.delete(key: 'access_token');
               await storage.delete(key: 'refresh_token');
               // Disconnect socket
@@ -222,12 +136,10 @@ class ProfileScreen extends StatelessWidget {
               }
             },
             style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.danger,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12))),
+                backgroundColor: AppColors.danger,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
             child: Text('Déconnecter',
-              style: GoogleFonts.inter(
-                color: Colors.white, fontWeight: FontWeight.w600)),
+                style: GoogleFonts.inter(color: Colors.white, fontWeight: FontWeight.w600)),
           ),
         ],
       ),
@@ -247,9 +159,12 @@ class _InfoCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(18),
-        boxShadow: [BoxShadow(
-          color: AppColors.text.withOpacity(0.04),
-          blurRadius: 12, offset: const Offset(0, 4))],
+        boxShadow: [
+          BoxShadow(
+              color: AppColors.text.withValues(alpha: 0.04),
+              blurRadius: 12,
+              offset: const Offset(0, 4))
+        ],
       ),
       child: Column(children: [
         _InfoRow(Icons.person_outline_rounded, 'Nom', store.driverName ?? '—', AppColors.info),
@@ -272,92 +187,79 @@ class _InfoRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Row(children: [
-    Container(
-      width: 36, height: 36,
-      decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
-        borderRadius: BorderRadius.circular(10)),
-      child: Icon(icon, size: 18, color: color),
-    ),
-    const SizedBox(width: 12),
-    Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(label,
-        style: GoogleFonts.inter(
-          fontSize: 11, color: AppColors.textHint, fontWeight: FontWeight.w500)),
-      Text(value,
-        style: GoogleFonts.outfit(
-          fontSize: 14, color: AppColors.text, fontWeight: FontWeight.w600)),
-    ]),
-  ]);
+        Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(10)),
+          child: Icon(icon, size: 18, color: color),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(label,
+              style: GoogleFonts.inter(
+                  fontSize: 11, color: AppColors.textHint, fontWeight: FontWeight.w500)),
+          Text(value,
+              style: GoogleFonts.outfit(
+                  fontSize: 14, color: AppColors.text, fontWeight: FontWeight.w600)),
+        ])),
+      ]);
 }
 
 // ── Shared widgets ───────────────────────────────────────────────
-class _PStat extends StatelessWidget {
-  final String v, l; final IconData icon;
-  const _PStat(this.v, this.l, this.icon);
-  @override
-  Widget build(BuildContext context) => Expanded(child: Column(children: [
-    Icon(icon, color: Colors.white, size: 18),
-    const SizedBox(height: 4),
-    Text(v, style: GoogleFonts.outfit(fontSize: 15, fontWeight: FontWeight.w800, color: Colors.white)),
-    Text(l, style: GoogleFonts.inter(fontSize: 10, color: Colors.white.withOpacity(0.7))),
-  ]));
-}
-
-class _Divider extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) =>
-    Container(width: 1, height: 36, color: Colors.white.withOpacity(0.2));
-}
-
 class _MenuItem extends StatelessWidget {
   final IconData icon;
   final String label, subtitle;
   final Color color;
   final VoidCallback onTap;
   final bool isRed;
-  const _MenuItem(this.icon, this.label, this.subtitle, this.color, this.onTap, {this.isRed = false});
+  const _MenuItem(this.icon, this.label, this.subtitle, this.color, this.onTap,
+      {this.isRed = false});
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 10),
-    child: Material(
-      color: AppColors.surface,
-      borderRadius: BorderRadius.circular(18),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          decoration: BoxDecoration(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Material(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(18),
+          child: InkWell(
+            onTap: onTap,
             borderRadius: BorderRadius.circular(18),
-            boxShadow: [BoxShadow(
-              color: AppColors.text.withOpacity(0.04),
-              blurRadius: 12, offset: const Offset(0, 4))],
-          ),
-          child: Row(children: [
-            Container(
-              width: 44, height: 44,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
               decoration: BoxDecoration(
-                color: color.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(14)),
-              child: Icon(icon, size: 21, color: color),
+                borderRadius: BorderRadius.circular(18),
+                boxShadow: [
+                  BoxShadow(
+                      color: AppColors.text.withValues(alpha: 0.04),
+                      blurRadius: 12,
+                      offset: const Offset(0, 4))
+                ],
+              ),
+              child: Row(children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                      color: color.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(14)),
+                  child: Icon(icon, size: 21, color: color),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(label,
+                      style: GoogleFonts.outfit(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: isRed ? AppColors.danger : AppColors.text)),
+                  Text(subtitle, style: GoogleFonts.inter(fontSize: 12, color: AppColors.textHint)),
+                ])),
+                Icon(Icons.arrow_forward_ios_rounded,
+                    size: 13, color: isRed ? AppColors.danger : AppColors.textHint),
+              ]),
             ),
-            const SizedBox(width: 14),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(label,
-                style: GoogleFonts.outfit(
-                  fontSize: 15, fontWeight: FontWeight.w600,
-                  color: isRed ? AppColors.danger : AppColors.text)),
-              Text(subtitle,
-                style: GoogleFonts.inter(fontSize: 12, color: AppColors.textHint)),
-            ])),
-            Icon(Icons.arrow_forward_ios_rounded,
-              size: 13,
-              color: isRed ? AppColors.danger : AppColors.textHint),
-          ]),
+          ),
         ),
-      ),
-    ),
-  );
+      );
 }

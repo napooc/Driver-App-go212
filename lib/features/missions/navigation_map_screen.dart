@@ -15,8 +15,8 @@ import 'package:url_launcher/url_launcher.dart';
 /// + deep-link launcher for Waze, Google Maps, Apple Maps, etc.
 class NavigationMapScreen extends StatefulWidget {
   final Mission mission;
-  final LatLng? driverPos;   // pre-seeded driver position
-  final LatLng? clientPos;   // pre-seeded client position
+  final LatLng? driverPos; // pre-seeded driver position
+  final LatLng? clientPos; // pre-seeded client position
 
   const NavigationMapScreen({
     super.key,
@@ -34,11 +34,11 @@ class _NavigationMapScreenState extends State<NavigationMapScreen> {
   LatLng _driverPos = const LatLng(33.5731, -7.5898); // Casablanca fallback
   LatLng? _clientPos;
 
-  List<LatLng>    _routePoints = [];
-  List<RouteStep> _steps       = [];
-  int    _currentStep  = 0;
-  int    _etaMinutes   = 0;
-  String _distanceKm   = '0';
+  List<LatLng> _routePoints = [];
+  List<RouteStep> _steps = [];
+  int _currentStep = 0;
+  int _etaMinutes = 0;
+  String _distanceKm = '0';
 
   StreamSubscription<Position>? _gpsSub;
   bool _routeFetching = false;
@@ -73,8 +73,7 @@ class _NavigationMapScreenState extends State<NavigationMapScreen> {
     if (!ok || !mounted) return;
     try {
       final pos = await Geolocator.getCurrentPosition(
-          desiredAccuracy: LocationAccuracy.high,
-          timeLimit: const Duration(seconds: 15));
+          desiredAccuracy: LocationAccuracy.high, timeLimit: const Duration(seconds: 15));
       if (mounted) {
         setState(() {
           _driverPos = LatLng(pos.latitude, pos.longitude);
@@ -84,8 +83,8 @@ class _NavigationMapScreenState extends State<NavigationMapScreen> {
       if (_clientPos != null && _routePoints.isEmpty) _fetchRoute();
 
       _gpsSub = Geolocator.getPositionStream(
-        locationSettings: const LocationSettings(
-            accuracy: LocationAccuracy.high, distanceFilter: 10),
+        locationSettings:
+            const LocationSettings(accuracy: LocationAccuracy.high, distanceFilter: 10),
       ).listen((p) {
         if (!mounted) return;
         setState(() {
@@ -124,17 +123,16 @@ class _NavigationMapScreenState extends State<NavigationMapScreen> {
     if (!_gpsReady) return; // wait for real GPS before fetching route
     _routeFetching = true;
     _lastRouteFetch = DateTime.now();
-    final result =
-        await RoutingService.instance.fetchRouteWithSteps(_driverPos, _clientPos!);
+    final result = await RoutingService.instance.fetchRouteWithSteps(_driverPos, _clientPos!);
     _routeFetching = false;
     if (!mounted) return;
     if (!result.isEmpty) {
       setState(() {
-        _routePoints  = result.points;
-        _steps        = result.steps;
-        _etaMinutes   = result.etaMinutes;
-        _distanceKm   = result.distanceKm;
-        _currentStep  = 0;
+        _routePoints = result.points;
+        _steps = result.steps;
+        _etaMinutes = result.etaMinutes;
+        _distanceKm = result.distanceKm;
+        _currentStep = 0;
       });
     }
   }
@@ -145,8 +143,7 @@ class _NavigationMapScreenState extends State<NavigationMapScreen> {
     if (_routePoints.isEmpty) return;
 
     // Approx distance check using lat/lng delta (1° ≈ 111km)
-    final stepFraction =
-        (_currentStep + 1) / _steps.length.toDouble();
+    final stepFraction = (_currentStep + 1) / _steps.length.toDouble();
     final waypointIndex = (stepFraction * (_routePoints.length - 1)).floor();
     final wp = _routePoints[waypointIndex];
 
@@ -206,60 +203,64 @@ class _NavigationMapScreenState extends State<NavigationMapScreen> {
         // ── Top instruction banner ────────────────────────────────
         Positioned(
           top: MediaQuery.of(context).padding.top + 10,
-          left: 16, right: 16,
+          left: 16,
+          right: 16,
           child: AnimatedSwitcher(
             duration: const Duration(milliseconds: 350),
             child: Container(
               key: ValueKey(_currentStep),
               padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
               decoration: BoxDecoration(
-                color: const Color(0xFF1E293B),
+                color: const Color(0xFFFFFFFF),
                 borderRadius: BorderRadius.circular(20),
                 boxShadow: [
-                  BoxShadow(color: Colors.black.withOpacity(0.2),
-                      blurRadius: 16, offset: const Offset(0, 6)),
+                  BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.2),
+                      blurRadius: 16,
+                      offset: const Offset(0, 6)),
                 ],
               ),
               child: Row(children: [
                 // Maneuver icon
                 Container(
-                  width: 48, height: 48,
+                  width: 48,
+                  height: 48,
                   decoration: BoxDecoration(
-                    color: AppColors.primary.withOpacity(0.15),
+                    color: AppColors.primary.withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(14),
                   ),
                   child: Icon(
                     instr?.icon ?? Icons.navigation_rounded,
-                    color: const Color(0xFF00FF88),
+                    color: const Color(0xFF15803D),
                     size: 26,
                   ),
                 ),
                 const SizedBox(width: 14),
-                Expanded(child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(
-                    _routePoints.isEmpty
-                        ? 'Chargement de la route...'
-                        : 'NAVIGATION EN DIRECT',
+                    _routePoints.isEmpty ? 'Chargement de la route...' : 'NAVIGATION EN DIRECT',
                     style: GoogleFonts.inter(
                       fontSize: 9.5,
                       fontWeight: FontWeight.w700,
-                      color: const Color(0xFF00FF88),
+                      color: const Color(0xFF15803D),
                       letterSpacing: 1.2,
                     ),
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    instr?.text ?? (_clientPos == null
-                        ? 'En attente de la position client...'
-                        : 'Calcul du meilleur itinéraire...'),
+                    instr?.text ??
+                        (_clientPos == null
+                            ? 'En attente de la position client...'
+                            : 'Calcul du meilleur itinéraire...'),
                     style: GoogleFonts.inter(
                       fontSize: 13.5,
                       fontWeight: FontWeight.w600,
-                      color: Colors.white,
+                      color: AppColors.text,
                       height: 1.35,
                     ),
-                    maxLines: 2, overflow: TextOverflow.ellipsis,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                   ),
                   if (instr != null && instr.distanceText.isNotEmpty)
                     Padding(
@@ -267,8 +268,9 @@ class _NavigationMapScreenState extends State<NavigationMapScreen> {
                       child: Text(
                         '${instr.distanceText} · ${instr.durationText}',
                         style: GoogleFonts.inter(
-                          fontSize: 11, color: Colors.white54,
-                          fontWeight: FontWeight.w500),
+                            fontSize: 11,
+                            color: AppColors.textSecondary,
+                            fontWeight: FontWeight.w500),
                       ),
                     ),
                 ])),
@@ -278,13 +280,14 @@ class _NavigationMapScreenState extends State<NavigationMapScreen> {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.07),
+                      color: AppColors.text.withValues(alpha: 0.07),
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
                       '${_currentStep + 1}/${_steps.length}',
                       style: GoogleFonts.inter(
-                          fontSize: 11, color: Colors.white60,
+                          fontSize: 11,
+                          color: AppColors.textSecondary,
                           fontWeight: FontWeight.w600),
                     ),
                   ),
@@ -300,15 +303,14 @@ class _NavigationMapScreenState extends State<NavigationMapScreen> {
           child: GestureDetector(
             onTap: () => Navigator.pop(context),
             child: Container(
-              width: 44, height: 44,
+              width: 44,
+              height: 44,
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(14),
-                boxShadow: [BoxShadow(
-                    color: Colors.black.withOpacity(0.12), blurRadius: 12)],
+                boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.12), blurRadius: 12)],
               ),
-              child: const Icon(Icons.arrow_back_rounded,
-                  size: 20, color: AppColors.text),
+              child: const Icon(Icons.arrow_back_rounded, size: 20, color: AppColors.text),
             ),
           ),
         ),
@@ -322,18 +324,16 @@ class _NavigationMapScreenState extends State<NavigationMapScreen> {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
-                color: const Color(0xFF1E293B),
+                color: const Color(0xFFFFFFFF),
                 borderRadius: BorderRadius.circular(14),
-                boxShadow: [BoxShadow(
-                    color: Colors.black.withOpacity(0.2), blurRadius: 10)],
+                boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.2), blurRadius: 10)],
               ),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                const Icon(Icons.open_in_new_rounded,
-                    color: Color(0xFF00FF88), size: 16),
+                const Icon(Icons.open_in_new_rounded, color: Color(0xFF15803D), size: 16),
                 const SizedBox(width: 6),
                 Text('Ouvrir dans...',
-                  style: GoogleFonts.inter(fontWeight: FontWeight.w700,
-                      fontSize: 12, color: Colors.white)),
+                    style: GoogleFonts.inter(
+                        fontWeight: FontWeight.w700, fontSize: 12, color: AppColors.text)),
               ]),
             ),
           ),
@@ -341,15 +341,17 @@ class _NavigationMapScreenState extends State<NavigationMapScreen> {
 
         // ── Bottom stats bar ──────────────────────────────────────
         Positioned(
-          bottom: 0, left: 0, right: 0,
+          bottom: 0,
+          left: 0,
+          right: 0,
           child: Container(
-            padding: EdgeInsets.fromLTRB(
-                20, 18, 20, MediaQuery.of(context).padding.bottom + 18),
+            padding: EdgeInsets.fromLTRB(20, 18, 20, MediaQuery.of(context).padding.bottom + 18),
             decoration: const BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-              boxShadow: [BoxShadow(
-                  color: Color(0x1A000000), blurRadius: 24, offset: Offset(0, -6))],
+              boxShadow: [
+                BoxShadow(color: Color(0x1A000000), blurRadius: 24, offset: Offset(0, -6))
+              ],
             ),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               // Client + service row
@@ -357,17 +359,19 @@ class _NavigationMapScreenState extends State<NavigationMapScreen> {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                   decoration: BoxDecoration(
-                    color: widget.mission.service.color.withOpacity(0.1),
+                    color: widget.mission.service.color.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(widget.mission.service.label,
-                    style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700,
-                        color: widget.mission.service.color)),
+                      style: GoogleFonts.inter(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: widget.mission.service.color)),
                 ),
                 const Spacer(),
                 Text(widget.mission.clientName,
-                  style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w600,
-                      color: AppColors.text)),
+                    style: GoogleFonts.inter(
+                        fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.text)),
               ]),
               const SizedBox(height: 14),
               const Divider(height: 1, color: AppColors.divider),
@@ -376,17 +380,13 @@ class _NavigationMapScreenState extends State<NavigationMapScreen> {
               // ETA · Distance · Price stats
               Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
                 _stat(
-                  _etaMinutes > 0
-                      ? '$_etaMinutes min'
-                      : '${widget.mission.estimatedMinutes} min',
+                  _etaMinutes > 0 ? '$_etaMinutes min' : '${widget.mission.estimatedMinutes} min',
                   'ARRIVÉE',
                   Icons.schedule_rounded,
                   AppColors.primary,
                 ),
                 _stat(
-                  _distanceKm != '0'
-                      ? '$_distanceKm km'
-                      : '${widget.mission.distance} km',
+                  _distanceKm != '0' ? '$_distanceKm km' : '${widget.mission.distance} km',
                   'DISTANCE',
                   Icons.straighten_rounded,
                   AppColors.info,
@@ -404,15 +404,16 @@ class _NavigationMapScreenState extends State<NavigationMapScreen> {
               Row(children: [
                 // Close
                 SizedBox(
-                  width: 56, height: 52,
+                  width: 56,
+                  height: 52,
                   child: ElevatedButton(
                     onPressed: () => Navigator.pop(context),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.danger.withOpacity(0.1),
+                      backgroundColor: AppColors.danger.withValues(alpha: 0.1),
                       foregroundColor: AppColors.danger,
-                      elevation: 0, padding: EdgeInsets.zero,
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14)),
+                      elevation: 0,
+                      padding: EdgeInsets.zero,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                     ),
                     child: const Icon(Icons.close_rounded, size: 22),
                   ),
@@ -426,13 +427,12 @@ class _NavigationMapScreenState extends State<NavigationMapScreen> {
                       onPressed: () => Navigator.pop(context, true),
                       icon: const Icon(Icons.navigation_rounded, color: Colors.white, size: 18),
                       label: Text('Live Tracking',
-                        style: GoogleFonts.inter(fontSize: 14,
-                            fontWeight: FontWeight.w700, color: Colors.white)),
+                          style: GoogleFonts.inter(
+                              fontSize: 14, fontWeight: FontWeight.w700, color: Colors.white)),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.primary,
                         elevation: 0,
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14)),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                       ),
                     ),
                   ),
@@ -445,18 +445,21 @@ class _NavigationMapScreenState extends State<NavigationMapScreen> {
     );
   }
 
-  Widget _stat(String value, String label, IconData icon, Color color) =>
-      Column(children: [
+  Widget _stat(String value, String label, IconData icon, Color color) => Column(children: [
         Row(mainAxisSize: MainAxisSize.min, children: [
           Icon(icon, size: 14, color: color),
           const SizedBox(width: 4),
-          Text(value, style: GoogleFonts.inter(
-              fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.text)),
+          Text(value,
+              style: GoogleFonts.inter(
+                  fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.text)),
         ]),
         const SizedBox(height: 2),
-        Text(label, style: GoogleFonts.inter(
-            fontSize: 9, fontWeight: FontWeight.w600,
-            color: AppColors.textHint, letterSpacing: 0.5)),
+        Text(label,
+            style: GoogleFonts.inter(
+                fontSize: 9,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textHint,
+                letterSpacing: 0.5)),
       ]);
 }
 
@@ -466,7 +469,9 @@ class _OpenInSheet extends StatelessWidget {
   final String label;
 
   const _OpenInSheet({
-    required this.lat, required this.lng, required this.label,
+    required this.lat,
+    required this.lng,
+    required this.label,
   });
 
   Future<void> _launch(String urlStr) async {
@@ -520,66 +525,67 @@ class _OpenInSheet extends StatelessWidget {
         color: Colors.white,
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
-      padding: EdgeInsets.fromLTRB(
-          20, 12, 20, MediaQuery.of(context).padding.bottom + 20),
+      padding: EdgeInsets.fromLTRB(20, 12, 20, MediaQuery.of(context).padding.bottom + 20),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         // Handle
         Container(
-          width: 38, height: 4, margin: const EdgeInsets.only(bottom: 20),
-          decoration: BoxDecoration(
-            color: AppColors.divider, borderRadius: BorderRadius.circular(2)),
+          width: 38,
+          height: 4,
+          margin: const EdgeInsets.only(bottom: 20),
+          decoration:
+              BoxDecoration(color: AppColors.divider, borderRadius: BorderRadius.circular(2)),
         ),
 
         Text('Ouvrir la destination dans...',
-          style: GoogleFonts.outfit(fontSize: 17, fontWeight: FontWeight.w800,
-              color: AppColors.text)),
+            style: GoogleFonts.outfit(
+                fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.text)),
         const SizedBox(height: 6),
         Text('${lat.toStringAsFixed(5)}, ${lng.toStringAsFixed(5)}',
-          style: GoogleFonts.inter(fontSize: 11, color: AppColors.textHint)),
+            style: GoogleFonts.inter(fontSize: 11, color: AppColors.textHint)),
         const SizedBox(height: 20),
 
         ...apps.map((app) => GestureDetector(
-          onTap: () async {
-            Navigator.pop(context);
-            // Try deep link first, fall back to browser
-            final uri = Uri.parse(app.url);
-            if (await canLaunchUrl(uri)) {
-              await launchUrl(uri, mode: LaunchMode.externalApplication);
-            } else {
-              await _launch(app.fallback);
-            }
-          },
-          child: Container(
-            margin: const EdgeInsets.only(bottom: 10),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            decoration: BoxDecoration(
-              color: app.color.withOpacity(0.06),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: app.color.withOpacity(0.15)),
-            ),
-            child: Row(children: [
-              Container(
-                width: 44, height: 44,
+              onTap: () async {
+                Navigator.pop(context);
+                // Try deep link first, fall back to browser
+                final uri = Uri.parse(app.url);
+                if (await canLaunchUrl(uri)) {
+                  await launchUrl(uri, mode: LaunchMode.externalApplication);
+                } else {
+                  await _launch(app.fallback);
+                }
+              },
+              child: Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                 decoration: BoxDecoration(
-                  color: app.color.withOpacity(0.12),
-                  borderRadius: BorderRadius.circular(12),
+                  color: app.color.withValues(alpha: 0.06),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: app.color.withValues(alpha: 0.15)),
                 ),
-                child: Icon(app.icon, color: app.color, size: 22),
+                child: Row(children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: app.color.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(app.icon, color: app.color, size: 22),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(app.name,
+                        style: GoogleFonts.outfit(
+                            fontWeight: FontWeight.w700, fontSize: 15, color: AppColors.text)),
+                    Text(app.subtitle,
+                        style: GoogleFonts.inter(fontSize: 11, color: AppColors.textSecondary)),
+                  ])),
+                  const Icon(Icons.chevron_right_rounded, color: AppColors.textHint, size: 20),
+                ]),
               ),
-              const SizedBox(width: 14),
-              Expanded(child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(app.name, style: GoogleFonts.outfit(
-                    fontWeight: FontWeight.w700, fontSize: 15,
-                    color: AppColors.text)),
-                Text(app.subtitle, style: GoogleFonts.inter(
-                    fontSize: 11, color: AppColors.textSecondary)),
-              ])),
-              const Icon(Icons.chevron_right_rounded,
-                  color: AppColors.textHint, size: 20),
-            ]),
-          ),
-        )),
+            )),
       ]),
     );
   }
@@ -590,8 +596,11 @@ class _NavApp {
   final IconData icon;
   final Color color;
   const _NavApp({
-    required this.name, required this.subtitle,
-    required this.icon, required this.color,
-    required this.url, required this.fallback,
+    required this.name,
+    required this.subtitle,
+    required this.icon,
+    required this.color,
+    required this.url,
+    required this.fallback,
   });
 }
