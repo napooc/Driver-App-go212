@@ -1,23 +1,14 @@
 import 'dart:async';
-import 'package:driver_app/core/services/app_storage.dart';
 import 'dart:convert';
-import 'package:driver_app/core/services/app_storage.dart';
-import 'package:flutter/foundation.dart';
-import 'package:driver_app/core/services/app_storage.dart';
-import 'package:flutter/services.dart';
-import 'package:driver_app/core/services/app_storage.dart';
-import 'package:socket_io_client/socket_io_client.dart' as IO;
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:driver_app/core/services/app_storage.dart';
-import 'package:geolocator/geolocator.dart';
-import 'package:driver_app/core/services/app_storage.dart';
-import 'package:http/http.dart' as http;
 import 'package:driver_app/core/config/app_config.dart';
-import 'package:driver_app/core/services/app_storage.dart';
+import 'package:driver_app/core/data/driver_store.dart';
 import 'package:driver_app/core/data/models.dart';
 import 'package:driver_app/core/services/app_storage.dart';
-import 'package:driver_app/core/data/driver_store.dart';
-import 'package:driver_app/core/services/app_storage.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:http/http.dart' as http;
+import 'package:socket_io_client/socket_io_client.dart' as io;
 
 /// GO212 Driver Socket Service — Singleton
 /// Dual-layer notification:
@@ -27,7 +18,7 @@ class DriverSocketService {
   DriverSocketService._();
   static final instance = DriverSocketService._();
 
-  IO.Socket? _socket;
+  io.Socket? _socket;
   StreamSubscription<Position>? _positionStream;
   Timer? _pollTimer;
   Timer? _locationTimer;   // Always-on GPS → admin live map (5s interval)
@@ -291,9 +282,9 @@ class DriverSocketService {
     final storage = AppStorage.instance;
     final token = await storage.read(key: 'access_token');
 
-    _socket = IO.io(
+    _socket = io.io(
       AppConfig.socketUrl,
-      IO.OptionBuilder()
+      io.OptionBuilder()
           .setTransports(['websocket', 'polling'])
           .setPath('/socket.io/')
           .setAuth({'token': token != null ? 'Bearer $token' : ''})

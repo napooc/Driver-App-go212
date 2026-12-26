@@ -1,43 +1,24 @@
 import 'dart:convert';
-import 'package:driver_app/core/services/app_storage.dart';
-import 'package:flutter/material.dart';
-import 'package:driver_app/core/services/app_storage.dart';
-import 'package:flutter/services.dart';
-import 'package:driver_app/core/services/app_storage.dart';
-import 'package:google_fonts/google_fonts.dart';
-import 'package:driver_app/core/services/app_storage.dart';
-import 'package:intl/date_symbol_data_local.dart';
-import 'package:driver_app/core/services/app_storage.dart';
-import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:driver_app/core/services/app_storage.dart';
-import 'package:workmanager/workmanager.dart';
-import 'package:driver_app/core/services/app_storage.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:driver_app/core/services/app_storage.dart';
-import 'package:http/http.dart' as http;
-import 'package:flutter_background_service/flutter_background_service.dart';
-import 'package:driver_app/core/services/app_storage.dart';
-import 'package:flutter_background_service_android/flutter_background_service_android.dart';
-import 'package:driver_app/core/services/app_storage.dart';
-import 'package:socket_io_client/socket_io_client.dart' as IO;
+import 'package:driver_app/core/config/app_config.dart';
 import 'package:driver_app/core/data/driver_store.dart';
-import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/data/models.dart';
 import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/services/driver_socket_service.dart';
-import 'package:driver_app/core/services/app_storage.dart';
-import 'package:driver_app/core/config/app_config.dart';
-import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/theme/app_theme.dart';
-import 'package:driver_app/core/services/app_storage.dart';
-import 'package:driver_app/features/splash/splash_screen.dart';
-import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/features/missions/mission_tracking_screen.dart';
-import 'package:driver_app/core/services/app_storage.dart';
+import 'package:driver_app/features/splash/splash_screen.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:driver_app/core/services/app_storage.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:driver_app/core/services/app_storage.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_background_service/flutter_background_service.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:http/http.dart' as http;
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:socket_io_client/socket_io_client.dart' as io;
+import 'package:workmanager/workmanager.dart';
 
 /// Root navigator key — shows modals on ANY screen
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
@@ -600,9 +581,9 @@ void onStart(ServiceInstance service) async {
     final driverId = payloadMap['sub'];
     if (driverId == null) return;
 
-    final IO.Socket bgSocket = IO.io(
+    final io.Socket bgSocket = io.io(
       AppConfig.socketUrl,
-      IO.OptionBuilder()
+      io.OptionBuilder()
           .setTransports(['websocket', 'polling'])
           .setPath('/socket.io/')
           .setAuth({'token': 'Bearer $token'})
