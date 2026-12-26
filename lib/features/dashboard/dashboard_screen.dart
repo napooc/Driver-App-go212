@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'dart:convert';
 import 'package:driver_app/core/config/app_config.dart';
 import 'package:driver_app/core/constants/app_assets.dart';

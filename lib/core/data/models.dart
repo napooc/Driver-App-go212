@@ -7,7 +7,7 @@ enum ServiceType { goRide, goBike, goWash, goSend, goClean, goEat }
 extension ServiceTypeX on ServiceType {
   String get label => switch (this) { ServiceType.goRide => 'GoRide', ServiceType.goBike => 'GoBike', ServiceType.goWash => 'GoWash', ServiceType.goSend => 'GoSend', ServiceType.goClean => 'GoClean', ServiceType.goEat => 'GoEat' };
   IconData get icon => switch (this) { ServiceType.goRide => Icons.two_wheeler_rounded, ServiceType.goBike => Icons.pedal_bike_rounded, ServiceType.goWash => Icons.water_drop_rounded, ServiceType.goSend => Icons.inventory_2_rounded, ServiceType.goClean => Icons.cleaning_services_rounded, ServiceType.goEat => Icons.delivery_dining_rounded };
-  Color get color => switch (this) { ServiceType.goRide => AppColors.goRide, ServiceType.goBike => AppColors.goBike, ServiceType.goWash => AppColors.goWash, ServiceType.goSend => AppColors.goSend, ServiceType.goClean => AppColors.goClean, ServiceType.goEat => const Color(0xFFE65100) };
+  Color get color => switch (this) { ServiceType.goRide => AppColors.goRide, ServiceType.goBike => AppColors.goBike, ServiceType.goWash => AppColors.goWash, ServiceType.goSend => AppColors.goSend, ServiceType.goClean => AppColors.goClean, ServiceType.goEat => AppColors.goEat };
 }
 
 // ── Mission Status ──
@@ -62,6 +62,59 @@ class Mission {
   String get status2 => orderStatus ?? '';
 
   Mission({required this.id, required this.service, required this.clientName, required this.clientPhone, required this.pickupAddress, required this.destinationAddress, required this.scheduledTime, required this.price, required this.distance, required this.estimatedMinutes, this.status = MissionStatus.pending, this.currentStep = DeliveryStep.accepted, List<ChatMessage>? chatMessages, this.acceptedAt, this.enRouteAt, this.clientLat, this.clientLng, this.pickupLat, this.pickupLng, this.deliveryLat, this.deliveryLng, this.estimatedPrepMinutes, this.prepAcceptedAt, this.orderStatus}) : chatMessages = chatMessages ?? [];
+
+  Mission copyWith({
+    String? id,
+    ServiceType? service,
+    String? clientName,
+    String? clientPhone,
+    String? pickupAddress,
+    String? destinationAddress,
+    DateTime? scheduledTime,
+    double? price,
+    double? distance,
+    int? estimatedMinutes,
+    MissionStatus? status,
+    DeliveryStep? currentStep,
+    List<ChatMessage>? chatMessages,
+    DateTime? acceptedAt,
+    DateTime? enRouteAt,
+    double? clientLat,
+    double? clientLng,
+    double? pickupLat,
+    double? pickupLng,
+    double? deliveryLat,
+    double? deliveryLng,
+    int? estimatedPrepMinutes,
+    DateTime? prepAcceptedAt,
+    String? orderStatus,
+  }) =>
+      Mission(
+        id: id ?? this.id,
+        service: service ?? this.service,
+        clientName: clientName ?? this.clientName,
+        clientPhone: clientPhone ?? this.clientPhone,
+        pickupAddress: pickupAddress ?? this.pickupAddress,
+        destinationAddress: destinationAddress ?? this.destinationAddress,
+        scheduledTime: scheduledTime ?? this.scheduledTime,
+        price: price ?? this.price,
+        distance: distance ?? this.distance,
+        estimatedMinutes: estimatedMinutes ?? this.estimatedMinutes,
+        status: status ?? this.status,
+        currentStep: currentStep ?? this.currentStep,
+        chatMessages: chatMessages ?? List<ChatMessage>.from(this.chatMessages),
+        acceptedAt: acceptedAt ?? this.acceptedAt,
+        enRouteAt: enRouteAt ?? this.enRouteAt,
+        clientLat: clientLat ?? this.clientLat,
+        clientLng: clientLng ?? this.clientLng,
+        pickupLat: pickupLat ?? this.pickupLat,
+        pickupLng: pickupLng ?? this.pickupLng,
+        deliveryLat: deliveryLat ?? this.deliveryLat,
+        deliveryLng: deliveryLng ?? this.deliveryLng,
+        estimatedPrepMinutes: estimatedPrepMinutes ?? this.estimatedPrepMinutes,
+        prepAcceptedAt: prepAcceptedAt ?? this.prepAcceptedAt,
+        orderStatus: orderStatus ?? this.orderStatus,
+      );
 }
 
 // ── Transaction ──

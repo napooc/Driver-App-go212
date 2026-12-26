@@ -47,6 +47,7 @@ class AppColors {
   static const Color goWash       = Color(0xFF0284C7);
   static const Color goSend       = Color(0xFFD97706);
   static const Color goClean      = Color(0xFF7C3AED);
+  static const Color goEat        = Color(0xFFE65100);
 
   // ── Gradients ──
   static const LinearGradient gradientPrimary = LinearGradient(

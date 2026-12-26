@@ -1,5 +1,48 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+/// Abstract storage contract so networking/auth/repositories stay unit-testable
+/// without platform channels.
+abstract class TokenStorage {
+  const TokenStorage();
+
+  Future<String?> read(String key);
+  Future<void> write(String key, String value);
+  Future<void> delete(String key);
+
+  Future<String?> getAccessToken() => read(AppStorage.keyAccessToken);
+  Future<String?> getRefreshToken() => read(AppStorage.keyRefreshToken);
+
+  Future<void> saveTokens({
+    required String accessToken,
+    String? refreshToken,
+  }) async {
+    await write(AppStorage.keyAccessToken, accessToken);
+    if (refreshToken != null) {
+      await write(AppStorage.keyRefreshToken, refreshToken);
+    }
+  }
+
+  Future<void> clearTokens() async {
+    await delete(AppStorage.keyAccessToken);
+    await delete(AppStorage.keyRefreshToken);
+  }
+}
+
+/// Default [TokenStorage] backed by [AppStorage.instance].
+class SecureTokenStorage extends TokenStorage {
+  const SecureTokenStorage();
+
+  @override
+  Future<String?> read(String key) => AppStorage.instance.read(key: key);
+
+  @override
+  Future<void> write(String key, String value) =>
+      AppStorage.instance.write(key: key, value: value);
+
+  @override
+  Future<void> delete(String key) => AppStorage.instance.delete(key: key);
+}
+
 /// Single shared secure storage instance.
 /// CRITICAL: All reads/writes across the app MUST use this instance.
 /// Using different FlutterSecureStorage() instances with different AndroidOptions
@@ -12,32 +55,32 @@ class AppStorage {
     aOptions: AndroidOptions(encryptedSharedPreferences: true),
   );
 
-  // ── Convenience keys ──────────────────────────────────────────────────────
-  static const String keyAccessToken  = 'access_token';
-  static const String keyRefreshToken = 'refresh_token';
-  static const String keySavedPhone   = 'saved_phone';
-  static const String keySavedPass    = 'saved_password';
-  static const String keySavedRemember = 'saved_remember';
+  static const TokenStorage tokens = SecureTokenStorage();
 
-  static Future<String?> getToken()   => instance.read(key: keyAccessToken);
+  // ── Convenience keys ──────────────────────────────────────────────────────
+  static const String keyAccessToken = 'access_token';
+  static const String keyRefreshToken = 'refresh_token';
+  static const String keySavedPhone = 'saved_phone';
+
+  /// Legacy plaintext password key — NEVER write to this key.
+  /// Retained solely so login/logout can scrub old entries from devices.
+  static const String keySavedPass = 'saved_password';
+  static const String keySavedRemember = 'saved_remember';
+  static const String keyShownBookingIds = 'shown_booking_ids';
+
+  static Future<String?> getToken() => instance.read(key: keyAccessToken);
   static Future<String?> getRefresh() => instance.read(key: keyRefreshToken);
 
   static Future<void> saveTokens({
     required String accessToken,
     String? refreshToken,
-  }) async {
-    await instance.write(key: keyAccessToken, value: accessToken);
-    if (refreshToken != null) {
-      await instance.write(key: keyRefreshToken, value: refreshToken);
-    }
-  }
+  }) =>
+      tokens.saveTokens(accessToken: accessToken, refreshToken: refreshToken);
 
-  static Future<void> clearTokens() async {
-    await instance.delete(key: keyAccessToken);
-    await instance.delete(key: keyRefreshToken);
-  }
+  static Future<void> clearTokens() => tokens.clearTokens();
 
-  static Future<void> clearAll() async {
-    await instance.deleteAll();
-  }
+  static Future<void> deleteLegacySavedPassword() =>
+      instance.delete(key: keySavedPass);
+
+  static Future<void> clearAll() => instance.deleteAll();
 }

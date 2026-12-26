@@ -1,4 +1,4 @@
-﻿import 'dart:convert';
+import 'dart:convert';
 import 'dart:math' as math;
 import 'package:driver_app/core/config/app_config.dart';
 import 'package:driver_app/core/constants/app_colors.dart';

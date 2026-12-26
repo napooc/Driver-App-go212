@@ -8,11 +8,18 @@ class AppConfig {
   AppConfig._();
 
   /// Base URL for all API calls.
-  /// Always points to production — localhost won't work on real devices.
-  static String get baseUrl => 'https://api.api-go212.online';
+  /// Defaults to production; override via `--dart-define=GO212_API_BASE_URL=...`.
+  static const String baseUrl = String.fromEnvironment(
+    'GO212_API_BASE_URL',
+    defaultValue: 'https://api.api-go212.online',
+  );
 
-  /// Socket server URL
-  static String get socketUrl => 'https://api.api-go212.online';
+  /// Socket server URL.
+  /// Defaults to production; override via `--dart-define=GO212_SOCKET_URL=...`.
+  static const String socketUrl = String.fromEnvironment(
+    'GO212_SOCKET_URL',
+    defaultValue: 'https://api.api-go212.online',
+  );
 
   /// Returns true if running on web
   static bool get isWeb => kIsWeb;

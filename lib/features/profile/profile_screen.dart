@@ -1,4 +1,4 @@
-﻿import 'package:driver_app/core/constants/app_assets.dart';
+import 'package:driver_app/core/constants/app_assets.dart';
 import 'package:driver_app/core/constants/app_colors.dart';
 import 'package:driver_app/core/data/driver_store.dart';
 import 'package:driver_app/core/services/app_storage.dart';

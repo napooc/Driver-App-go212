@@ -14,6 +14,15 @@ class DriverStore extends ChangeNotifier {
   String? driverPhone;
   String? driverEmail;
   double driverRating = 5.0;
+  bool _isOnline = true;
+
+  bool get isOnline => _isOnline;
+
+  void setOnline(bool value) {
+    if (_isOnline == value) return;
+    _isOnline = value;
+    notifyListeners();
+  }
 
   void setDriverInfo({
     required String id,
@@ -28,7 +37,7 @@ class DriverStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  // ── Mission list — populated from socket events only ──────────
+  // ── Mission list — populated from socket events and API ──────────
   final List<Mission> missions = [];
   double totalEarnings = 0;
 
@@ -49,13 +58,9 @@ class DriverStore extends ChangeNotifier {
   void updateMissionStatus(String id, MissionStatus status, DeliveryStep step) {
     final idx = missions.indexWhere((m) => m.id == id);
     if (idx != -1) {
-      final old = missions[idx];
-      missions[idx] = Mission(
-        id: old.id, service: old.service, clientName: old.clientName,
-        clientPhone: old.clientPhone, pickupAddress: old.pickupAddress,
-        destinationAddress: old.destinationAddress, scheduledTime: old.scheduledTime,
-        price: old.price, distance: old.distance, estimatedMinutes: old.estimatedMinutes,
-        status: status, currentStep: step,
+      missions[idx] = missions[idx].copyWith(
+        status: status,
+        currentStep: step,
       );
       notifyListeners();
     }
@@ -64,15 +69,22 @@ class DriverStore extends ChangeNotifier {
   void completeTop() {
     if (missions.isNotEmpty) {
       final m = missions.first;
-      missions[0] = Mission(
-        id: m.id, service: m.service, clientName: m.clientName,
-        clientPhone: m.clientPhone, pickupAddress: m.pickupAddress,
-        destinationAddress: m.destinationAddress, scheduledTime: m.scheduledTime,
-        price: m.price, distance: m.distance, estimatedMinutes: m.estimatedMinutes,
-        status: MissionStatus.completed, currentStep: m.currentStep,
-      );
+      missions[0] = m.copyWith(status: MissionStatus.completed);
       totalEarnings += m.price;
       notifyListeners();
     }
+  }
+
+  /// Clears all in-memory session state on logout or session expiry.
+  void clear() {
+    driverId = null;
+    driverName = null;
+    driverPhone = null;
+    driverEmail = null;
+    driverRating = 5.0;
+    _isOnline = true;
+    missions.clear();
+    totalEarnings = 0;
+    notifyListeners();
   }
 }

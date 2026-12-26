@@ -1,4 +1,4 @@
-﻿// lib/core/services/background_location_service.dart
+// lib/core/services/background_location_service.dart
 //
 // GO212 Driver — Enterprise Background Location Service
 //
