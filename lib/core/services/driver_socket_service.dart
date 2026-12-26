@@ -1,19 +1,19 @@
 import 'dart:async';
-import 'dart:convert';
 import 'package:driver_app/core/config/app_config.dart';
 import 'package:driver_app/core/data/driver_store.dart';
 import 'package:driver_app/core/data/models.dart';
+import 'package:driver_app/core/repositories/mission_repository.dart';
 import 'package:driver_app/core/services/app_storage.dart';
+import 'package:driver_app/core/state/mission_offer_coordinator.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:http/http.dart' as http;
 import 'package:socket_io_client/socket_io_client.dart' as io;
 
-/// GO212 Driver Socket Service — Singleton
+/// GO212 Driver Socket Service — Singleton.
 /// Dual-layer notification:
-///   Layer 1: Socket.IO real-time (booking_assigned event)
-///   Layer 2: HTTP polling every 20s (catches missed events, phone-off restarts)
+///   Layer 1: Socket.IO real-time (`booking_assigned`, `goeat_delivery_request`)
+///   Layer 2: HTTP polling every 20s via [MissionRepository] (401-refresh aware)
 class DriverSocketService {
   DriverSocketService._();
   static final instance = DriverSocketService._();
@@ -21,22 +21,18 @@ class DriverSocketService {
   io.Socket? _socket;
   StreamSubscription<Position>? _positionStream;
   Timer? _pollTimer;
-  Timer? _locationTimer;   // Always-on GPS → admin live map (5s interval)
-  Position? _lastPosition; // Cache last GPS fix for immediate emit on reconnect
+  Timer? _locationTimer;
+  Position? _lastPosition;
 
   bool _connected = false;
   String? _driverId;
   String? _activeBookingId;
 
-  // Track bookings we've already shown to avoid duplicates
-  final Set<String> _shownBookingIds    = {};
-  final Set<String> _shownGoEatOrderIds = {};
+  MissionOfferCoordinator get _offers => MissionOfferCoordinator.instance;
 
   bool get isConnected => _connected;
 
-
-  // ── GLOBAL CALLBACKS ──────────────────────────────────────────────────
-  // Set once in main() — fires on ANY screen regardless of navigation state
+  // ── GLOBAL CALLBACKS (set once in main.dart) ─────────────────────────────
   static void Function(Map<String, dynamic>)? onBookingAssignedGlobal;
   static void Function(Map<String, dynamic>)? onGoEatDeliveryRequestGlobal;
   static void Function(String orderId)? onGoEatDeliveryAcceptedGlobal;
@@ -45,11 +41,8 @@ class DriverSocketService {
   void Function(String error)? onError;
   void Function(double lat, double lng)? onClientLocation;
   void Function(String bookingId, String status)? onBookingStatusUpdate;
-  /// Fires when vendor accepts a GoEat order with estimated prep time.
-  /// Payload: { orderId, estimatedPrepMinutes, prepAcceptedAt, ... }
   void Function(Map<String, dynamic> data)? onGoEatOrderAccepted;
 
-  // ── LOCATION PERMISSION ───────────────────────────────────────────────
   Future<bool> requestLocationPermission() async {
     try {
       LocationPermission perm = await Geolocator.checkPermission();
@@ -63,35 +56,30 @@ class DriverSocketService {
     }
   }
 
-  // ── CONNECT DASHBOARD (called right after login) ───────────────────────
   Future<void> connectDashboard(String driverId) async {
     _driverId = driverId;
-    if (kDebugMode) debugPrint('🔌 connectDashboard called for driver: $driverId');
+    if (kDebugMode) {
+      debugPrint('🔌 connectDashboard called for driver: $driverId');
+    }
 
     if (_connected && _socket != null) {
-      // Already connected — re-join driver room to be safe
       joinDriver(driverId);
-      // Also immediately check for any pending bookings
       await checkPendingBookings();
-      await checkPendingGoEatOrders(); // Check for admin-assigned GoEat orders
-      // Start always-on GPS if not already running
+      await checkPendingGoEatOrders();
       _startAlwaysOnGps();
       return;
     }
 
     await _createSocket();
-    // Start HTTP polling as backup (catches missed events + phone-off restarts)
     _startPolling();
-    // Start always-on GPS broadcast to admin live map
     _startAlwaysOnGps();
   }
 
-  // ── START HTTP POLLING ────────────────────────────────────────────────
   void _startPolling() {
     _pollTimer?.cancel();
     _pollTimer = Timer.periodic(const Duration(seconds: 20), (_) {
       checkPendingBookings();
-      checkPendingGoEatOrders(); // Also poll GoEat assignments from admin
+      checkPendingGoEatOrders();
     });
     if (kDebugMode) debugPrint('⏱️ Polling started every 20s');
   }
@@ -101,9 +89,6 @@ class DriverSocketService {
     _pollTimer = null;
   }
 
-  // ── ALWAYS-ON GPS → ADMIN LIVE MAP ──────────────────────────────────────
-  // Sends driver_location every 5s regardless of booking state
-  // This is what powers the "📡 Livreurs Live" admin dashboard
   void _startAlwaysOnGps() {
     _locationTimer?.cancel();
     _locationTimer = Timer.periodic(const Duration(seconds: 5), (_) {
@@ -122,9 +107,10 @@ class DriverSocketService {
     try {
       final permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) return;
+          permission == LocationPermission.deniedForever) {
+        return;
+      }
 
-      // Use last cached position if within 15s (avoid hammering GPS hardware)
       Position pos;
       if (_lastPosition != null &&
           DateTime.now().difference(_lastPosition!.timestamp).inSeconds < 15) {
@@ -139,129 +125,62 @@ class DriverSocketService {
 
       _socket!.emit('driver_location', {
         'driverId': _driverId,
-        'lat':     pos.latitude,
-        'lng':     pos.longitude,
+        'lat': pos.latitude,
+        'lng': pos.longitude,
         'heading': pos.heading,
-        'speed':   pos.speed,
+        'speed': pos.speed,
       });
-    } catch (_) {
-      // Silently ignore GPS errors — driver may have location off temporarily
-    }
+    } catch (_) {}
   }
 
-  // ── HTTP: FETCH PENDING BOOKINGS (the key fallback mechanism) ─────────
-  // Runs on: startup, app resume, every 20s
-  // Shows modal if there's an unacknowledged active booking
+  /// HTTP fallback for GoWash pending bookings (delegates to [MissionRepository]).
   Future<void> checkPendingBookings() async {
     if (_driverId == null || _driverId!.isEmpty) return;
     try {
-      final storage = AppStorage.instance;
-      final token = await storage.read(key: 'access_token');
-      if (token == null) return;
+      final token = await AppStorage.getToken();
+      if (token == null || token.isEmpty) return;
 
-      final response = await http
-          .get(
-            Uri.parse('${AppConfig.baseUrl}/api/v1/gowash/driver/bookings/active'),
-            headers: {'Authorization': 'Bearer $token'},
-          )
-          .timeout(const Duration(seconds: 8));
+      final snap = await MissionRepository.instance.fetchActiveGoWashMissions();
+      for (final offer in snap.pendingOffers) {
+        final bookingId = offer['bookingId']?.toString() ?? '';
+        if (bookingId.isEmpty) continue;
+        if (!_offers.markGoWashShown(bookingId)) continue;
 
-      if (response.statusCode == 200) {
-        final body = jsonDecode(response.body);
-        final bookings = (body['data'] as List?) ?? [];
-
-        for (final booking in bookings) {
-          final bookingId = booking['id']?.toString() ?? '';
-          final status = booking['status']?.toString() ?? '';
-
-          if (bookingId.isEmpty) continue;
-          // Already shown this booking — skip
-          if (_shownBookingIds.contains(bookingId)) continue;
-          // Only show for fresh assignments
-          if (!['pending', 'accepted'].contains(status)) continue;
-
-          if (kDebugMode) {
-            debugPrint('📦 Found unacknowledged booking: $bookingId ($status)');
-          }
-
-          _shownBookingIds.add(bookingId);
-
-          // Normalize HTTP response fields to match socket event format
-          final data = <String, dynamic>{
-            'bookingId': bookingId,
-            'pack_name': booking['pack_name'],
-            'vehicle_type': booking['vehicle_type'],
-            'brand_name': booking['brand_name'],
-            'price': booking['price'],
-            'client_name': booking['client_name'],
-            'client_phone': booking['client_phone'],
-            'selected_date': booking['selected_date'],
-            'selected_time': booking['selected_time'],
-          };
-
-          HapticFeedback.heavyImpact();
-          onBookingAssignedGlobal?.call(data);
+        if (kDebugMode) {
+          debugPrint('📦 Found unacknowledged GoWash booking: $bookingId');
         }
+        HapticFeedback.heavyImpact();
+        onBookingAssignedGlobal?.call(offer);
       }
     } catch (e) {
       if (kDebugMode) debugPrint('❌ checkPendingBookings error: $e');
     }
   }
 
-  // ── HTTP: FETCH PENDING GOEAT ORDERS (fallback for admin-assigned orders) ─
-  // Runs on: startup, app resume, every 20s polling
-  // Shows GoEat delivery request modal if driver has unacknowledged pending orders
+  /// HTTP fallback for GoEat pending orders (normalized keys + GPS coords).
   Future<void> checkPendingGoEatOrders() async {
     if (_driverId == null || _driverId!.isEmpty) return;
     try {
-      final storage = AppStorage.instance;
-      final token = await storage.read(key: 'access_token');
-      if (token == null) return;
+      final token = await AppStorage.getToken();
+      if (token == null || token.isEmpty) return;
 
-      final response = await http
-          .get(
-            Uri.parse('${AppConfig.baseUrl}/api/goeat/driver/pending-orders'),
-            headers: {'Authorization': 'Bearer $token'},
-          )
-          .timeout(const Duration(seconds: 8));
+      final offers = await MissionRepository.instance.fetchPendingGoEatOffers();
+      for (final offer in offers) {
+        final orderId = offer['orderId']?.toString() ?? '';
+        if (orderId.isEmpty) continue;
+        if (!_offers.markGoEatShown(orderId)) continue;
 
-      if (response.statusCode == 200) {
-        final body = jsonDecode(response.body);
-        final orders = (body['data'] as List?) ?? [];
-
-        for (final order in orders) {
-          final orderId = order['id']?.toString() ?? order['orderId']?.toString() ?? '';
-          if (orderId.isEmpty) continue;
-          // Already shown — skip to prevent duplicate modals
-          if (_shownGoEatOrderIds.contains(orderId)) continue;
-
-          if (kDebugMode) {
-            debugPrint('🍔 Found unacknowledged GoEat order: $orderId');
-          }
-
-          _shownGoEatOrderIds.add(orderId);
-
-          final data = <String, dynamic>{
-            'orderId': orderId,
-            'restaurantName': order['restaurant_name'],
-            'restaurantAddress': order['restaurant_address'],
-            'clientAddress': order['delivery_address'],
-            'clientName': order['client_name'],
-            'clientPhone': order['client_phone'],
-            'totalPrice': order['total_price'],
-            'items': order['items'],
-          };
-
-          HapticFeedback.heavyImpact();
-          onGoEatDeliveryRequestGlobal?.call(data);
+        if (kDebugMode) {
+          debugPrint('🍔 Found unacknowledged GoEat order: $orderId');
         }
+        HapticFeedback.heavyImpact();
+        onGoEatDeliveryRequestGlobal?.call(offer);
       }
     } catch (e) {
       if (kDebugMode) debugPrint('❌ checkPendingGoEatOrders error: $e');
     }
   }
 
-  // ── CONNECT BOOKING ROOM ──────────────────────────────────────────────
   Future<void> connect(String bookingId, {String? token}) async {
     _activeBookingId = bookingId;
     if (_connected && _socket != null) {
@@ -272,15 +191,13 @@ class DriverSocketService {
     await _createSocket();
   }
 
-  // ── CREATE SOCKET ─────────────────────────────────────────────────────
   Future<void> _createSocket() async {
     _stopGps();
     _socket?.dispose();
     _socket = null;
     _connected = false;
 
-    final storage = AppStorage.instance;
-    final token = await storage.read(key: 'access_token');
+    final token = await AppStorage.getToken();
 
     _socket = io.io(
       AppConfig.socketUrl,
@@ -303,30 +220,22 @@ class DriverSocketService {
       }
       if (_activeBookingId != null) {
         _socket!.emit(
-            'join_booking', {'bookingId': _activeBookingId, 'role': 'driver'});
+          'join_booking',
+          {'bookingId': _activeBookingId, 'role': 'driver'},
+        );
         _startRealGps(_activeBookingId!);
       }
-      // On reconnect, check for any missed bookings (GoWash + GoEat)
       checkPendingBookings();
       checkPendingGoEatOrders();
     });
 
-    // ── BOOKING ASSIGNED (socket real-time, Layer 1) ──────────────────
     _socket!.on('booking_assigned', (raw) {
       try {
         final booking = Map<String, dynamic>.from(raw as Map);
         final bookingId = booking['bookingId']?.toString() ?? '';
         if (bookingId.isEmpty) return;
+        if (!_offers.markGoWashShown(bookingId)) return;
 
-        if (kDebugMode) {
-          debugPrint('🔔 booking_assigned received: $bookingId');
-        }
-
-        // Skip if already shown via HTTP poll
-        if (_shownBookingIds.contains(bookingId)) return;
-        _shownBookingIds.add(bookingId);
-
-        // Instantly add to store so UI updates with 0s delay
         final newMission = Mission(
           id: bookingId,
           service: ServiceType.goWash,
@@ -350,14 +259,13 @@ class DriverSocketService {
       }
     });
 
-    // ── GoEat delivery request (broadcast to all drivers) ─────────────
     _socket!.on('goeat_delivery_request', (raw) {
       try {
         final data = Map<String, dynamic>.from(raw as Map);
         final orderId = data['orderId']?.toString() ?? '';
         if (orderId.isEmpty) return;
-        if (_shownGoEatOrderIds.contains(orderId)) return;
-        _shownGoEatOrderIds.add(orderId);
+        if (!_offers.markGoEatShown(orderId)) return;
+
         HapticFeedback.heavyImpact();
         onGoEatDeliveryRequestGlobal?.call(data);
       } catch (e) {
@@ -365,7 +273,6 @@ class DriverSocketService {
       }
     });
 
-    // ── GoEat delivery accepted by another driver → dismiss offer ─────
     _socket!.on('goeat_delivery_accepted', (raw) {
       try {
         final data = Map<String, dynamic>.from(raw as Map);
@@ -376,12 +283,14 @@ class DriverSocketService {
       } catch (_) {}
     });
 
-    // ── GoEat order accepted with prep time (vendor set ETA) ─────────
     _socket!.on('goeat_order_accepted', (raw) {
       try {
         final data = Map<String, dynamic>.from(raw as Map);
         if (kDebugMode) {
-          debugPrint('🍳 goeat_order_accepted: orderId=${data["orderId"]} prepMins=${data["estimatedPrepMinutes"]}');
+          debugPrint(
+            '🍳 goeat_order_accepted: orderId=${data["orderId"]} '
+            'prepMins=${data["estimatedPrepMinutes"]}',
+          );
         }
         onGoEatOrderAccepted?.call(data);
       } catch (e) {
@@ -389,7 +298,6 @@ class DriverSocketService {
       }
     });
 
-    // ── Client GPS ────────────────────────────────────────────────────
     _socket!.on('client_location', (data) {
       try {
         final lat = (data['lat'] as num).toDouble();
@@ -398,7 +306,6 @@ class DriverSocketService {
       } catch (_) {}
     });
 
-    // ── Status sync ───────────────────────────────────────────────────
     _socket!.on('status_update', (data) {
       try {
         final bookingId = data['bookingId']?.toString() ?? '';
@@ -434,10 +341,15 @@ class DriverSocketService {
   }
 
   void sendStatusWithData(
-      String bookingId, String status, Map<String, dynamic> extra) {
+    String bookingId,
+    String status,
+    Map<String, dynamic> extra,
+  ) {
     if (_socket == null || !_connected) return;
     _socket!.emit(
-        'status_update', {'bookingId': bookingId, 'status': status, ...extra});
+      'status_update',
+      {'bookingId': bookingId, 'status': status, ...extra},
+    );
   }
 
   void sendDriverLocation(String bookingId, double lat, double lng) {
@@ -449,20 +361,13 @@ class DriverSocketService {
     _activeBookingId = null;
   }
 
-  /// Call when the driver explicitly accepts a GoWash booking
-  void acknowledgeBooking(String bookingId) {
-    _shownBookingIds.add(bookingId);
-  }
+  bool isBookingShown(String bookingId) => _offers.isGoWashShown(bookingId);
+  void acknowledgeBooking(String bookingId) =>
+      _offers.markGoWashShown(bookingId);
 
-  /// Call when the driver explicitly accepts/rejects a GoEat order
-  void acknowledgeGoEatOrder(String orderId) {
-    _shownGoEatOrderIds.add(orderId);
-  }
-
-  /// Returns true if this GoEat order was already displayed to the driver.
-  /// Used by the FCM handler to avoid showing a duplicate modal when the
-  /// socket path already triggered the accept/reject dialog.
-  bool isGoEatOrderShown(String orderId) => _shownGoEatOrderIds.contains(orderId);
+  bool isGoEatOrderShown(String orderId) => _offers.isGoEatShown(orderId);
+  void acknowledgeGoEatOrder(String orderId) =>
+      _offers.markGoEatShown(orderId);
 
   Future<void> _startRealGps(String bookingId) async {
     _stopGps();
@@ -470,23 +375,33 @@ class DriverSocketService {
     if (!ok) return;
     try {
       final pos = await Geolocator.getCurrentPosition(
-          desiredAccuracy: LocationAccuracy.high);
+        desiredAccuracy: LocationAccuracy.high,
+      );
       _sendPosition(bookingId, pos.latitude, pos.longitude, pos.heading);
       _positionStream = Geolocator.getPositionStream(
         locationSettings: const LocationSettings(
-            accuracy: LocationAccuracy.high, distanceFilter: 5),
+          accuracy: LocationAccuracy.high,
+          distanceFilter: 5,
+        ),
       ).listen(
-          (p) => _sendPosition(bookingId, p.latitude, p.longitude, p.heading));
+        (p) => _sendPosition(bookingId, p.latitude, p.longitude, p.heading),
+      );
     } catch (e) {
       if (kDebugMode) debugPrint('❌ GPS error: $e');
     }
   }
 
   void _sendPosition(
-      String bookingId, double lat, double lng, double heading) {
+    String bookingId,
+    double lat,
+    double lng,
+    double heading,
+  ) {
     if (_socket == null || !_connected) return;
-    _socket!.emit('location_update',
-        {'bookingId': bookingId, 'lat': lat, 'lng': lng, 'heading': heading});
+    _socket!.emit(
+      'location_update',
+      {'bookingId': bookingId, 'lat': lat, 'lng': lng, 'heading': heading},
+    );
   }
 
   void _stopGps() {
@@ -505,7 +420,6 @@ class DriverSocketService {
     _activeBookingId = null;
     _driverId = null;
     _lastPosition = null;
-    _shownBookingIds.clear();
-    _shownGoEatOrderIds.clear();
+    _offers.clearAll();
   }
 }

@@ -1,9 +1,7 @@
 import 'dart:async';
-import 'dart:convert';
-import 'package:driver_app/core/config/app_config.dart';
 import 'package:driver_app/core/constants/app_colors.dart';
 import 'package:driver_app/core/data/models.dart';
-import 'package:driver_app/core/services/app_storage.dart';
+import 'package:driver_app/core/repositories/mission_repository.dart';
 import 'package:driver_app/core/services/driver_socket_service.dart';
 import 'package:driver_app/core/services/geocoding_service.dart';
 import 'package:driver_app/core/services/routing_service.dart';
@@ -13,7 +11,6 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
-import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 
 // ── GoEat 5-phase delivery enum ───────────────────────────────────────────────
@@ -24,30 +21,6 @@ enum _GoEatPhase {
   enRoute,      // 🛵 Je suis en route
   atClient,     // 🏠 Je suis chez le client
   confirmed,    // ✅ Commande livrée
-}
-
-extension _GoEatPhaseX on _GoEatPhase {
-  String get label => switch (this) {
-    _GoEatPhase.atRestaurant => 'Au restaurant',
-    _GoEatPhase.gotOrder     => 'Commande récupérée',
-    _GoEatPhase.enRoute      => 'En route',
-    _GoEatPhase.atClient     => 'Chez le client',
-    _GoEatPhase.confirmed    => 'Livré',
-  };
-  IconData get icon => switch (this) {
-    _GoEatPhase.atRestaurant => Icons.place_rounded,
-    _GoEatPhase.gotOrder     => Icons.shopping_bag_rounded,
-    _GoEatPhase.enRoute      => Icons.delivery_dining_rounded,
-    _GoEatPhase.atClient     => Icons.home_rounded,
-    _GoEatPhase.confirmed    => Icons.check_circle_rounded,
-  };
-  Color get color => switch (this) {
-    _GoEatPhase.atRestaurant => const Color(0xFFE65100),
-    _GoEatPhase.gotOrder     => const Color(0xFFFF8F00),
-    _GoEatPhase.enRoute      => const Color(0xFF1976D2),
-    _GoEatPhase.atClient     => const Color(0xFF43A047),
-    _GoEatPhase.confirmed    => const Color(0xFF00C853),
-  };
 }
 
 class MissionTrackingScreen extends StatefulWidget {
@@ -70,9 +43,11 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
   LatLng? _pickupPos;       // restaurant / pickup (leg 1, GoEat only)
   List<LatLng> _routePoints = [];
   LatLngBounds? _routeBounds; // for camera fitBounds
+  double? _routeDistanceKm;
   StreamSubscription<Position>? _posSub;
   DateTime? _lastRouteFetch; // throttle route API calls
   bool _routeFetchInProgress = false; // prevent concurrent fetches
+  bool _advancing = false;
 
   // Wash timer (driver-set duration)
   int _washDurationSeconds = 30 * 60; // default 30 min, overridden by dialog
@@ -117,6 +92,12 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
 
     // Pre-seed pickup and delivery GPS from mission payload
     if (m.service == ServiceType.goEat) {
+      _goEatPhase = switch (m.orderStatus) {
+        'delivering' => _GoEatPhase.enRoute,
+        'arrived' => _GoEatPhase.atClient,
+        'pending_verification' || 'delivered' => _GoEatPhase.confirmed,
+        _ => _GoEatPhase.atRestaurant,
+      };
       if (m.pickupLat != null && m.pickupLng != null) {
         _pickupPos = LatLng(m.pickupLat!, m.pickupLng!);
       }
@@ -205,7 +186,12 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
     _washTimer?.cancel();
     _prepTimer?.cancel();
     _posSub?.cancel();
-    _socket.endMission();
+    _socket.onClientLocation = null;
+    _socket.onGoEatOrderAccepted = null;
+    if (m.status == MissionStatus.completed ||
+        m.status == MissionStatus.refused) {
+      _socket.endMission();
+    }
     super.dispose();
   }
 
@@ -219,7 +205,7 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
     // GoEat: geocode restaurant address (pickup) if missing
     if (m.service == ServiceType.goEat && _pickupPos == null) {
       final addr = m.pickupAddress;
-      if (addr != null && addr.isNotEmpty) {
+      if (addr.isNotEmpty) {
         if (kDebugMode) debugPrint('📍 Geocoding pickup: "$addr"');
         final result = await geo.geocode(addr);
         if (result != null && mounted) {
@@ -235,7 +221,7 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
     // GoEat: geocode delivery address (client destination) if missing
     if (m.service == ServiceType.goEat && _clientPos == null) {
       final addr = m.destinationAddress;
-      if (addr != null && addr.isNotEmpty) {
+      if (addr.isNotEmpty) {
         if (kDebugMode) debugPrint('📍 Geocoding delivery: "$addr"');
         final result = await geo.geocode(addr);
         if (result != null && mounted) {
@@ -253,7 +239,7 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
     // GoWash / other: geocode destination address if missing
     if (m.service != ServiceType.goEat && _clientPos == null) {
       final addr = m.destinationAddress;
-      if (addr != null && addr.isNotEmpty && addr != 'Sur place · Casablanca') {
+      if (addr.isNotEmpty && addr != 'Sur place · Casablanca') {
         if (kDebugMode) debugPrint('📍 Geocoding destination: "$addr"');
         final result = await geo.geocode(addr);
         if (result != null && mounted) {
@@ -395,6 +381,8 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
         setState(() {
           _routePoints = result.points;
           _routeBounds = result.bounds;
+          final km = double.tryParse(result.distanceKm.replaceAll(',', '.'));
+          _routeDistanceKm = (km != null && km > 0) ? km : null;
           if (result.etaMinutes > 0) m.estimatedMinutes = result.etaMinutes;
         });
         if (kDebugMode) {
@@ -552,25 +540,21 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
   }
 
   Future<void> _updateBookingStatus(String id, String status) async {
-    try {
-      final storage = AppStorage.instance;
-      final token = await storage.read(key: 'access_token');
-      // GoEat uses its own driver status endpoint
-      if (m.service == ServiceType.goEat) {
-        await http.patch(
-          Uri.parse('${AppConfig.baseUrl}/api/goeat/driver/orders/$id/status'),
-          headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer ${token ?? ""}'},
-          body: jsonEncode({'status': status}),
-        );
-      } else {
-        await http.patch(
-          Uri.parse('${AppConfig.baseUrl}/api/v1/gowash/booking/$id/status'),
-          headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer ${token ?? ""}'},
-          body: jsonEncode({'status': status}),
-        );
-      }
-    } catch (e) {
-      if (kDebugMode) debugPrint('Status update error: $e');
+    final result = await MissionRepository.instance.updateMissionStatus(
+      service: m.service,
+      missionId: id,
+      status: status,
+    );
+    if (!result.success && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            result.errorMessage ?? 'Erreur lors de la mise à jour du statut.',
+          ),
+          backgroundColor: Colors.orange.shade800,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
     }
   }
 
@@ -664,7 +648,7 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
   Future<bool> _showOtpDialog(String orderId) async {
     final controllers = List.generate(5, (_) => TextEditingController());
     final focuses = List.generate(5, (_) => FocusNode());
-    bool _popped = false;
+    bool popped = false;
     String? errorMsg;
     bool loading = false;
     bool locked = false;
@@ -672,53 +656,27 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
     Future<bool?> submit(StateSetter setS, BuildContext sheetCtx) async {
       final otp = controllers.map((c) => c.text.trim()).join();
       if (otp.length != 5) return null;
-      if (_popped) return null;
-      if (!sheetCtx.mounted) return null;
-      setS(() { loading = true; errorMsg = null; });
+      if (popped || !sheetCtx.mounted) return null;
+      setS(() {
+        loading = true;
+        errorMsg = null;
+      });
 
-      try {
-        final storage = AppStorage.instance;
-        final token = await storage.read(key: 'access_token');
-        final res = await http.post(
-          Uri.parse('${AppConfig.baseUrl}/api/goeat/driver/orders/$orderId/verify-otp'),
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer ${token ?? ""}',
-          },
-          body: jsonEncode({'otp': otp}),
-        ).timeout(const Duration(seconds: 10));
+      final verifyResult = await MissionRepository.instance.verifyGoEatOtp(
+        orderId: orderId,
+        otp: otp,
+      );
 
-        Map<String, dynamic> body;
-        try {
-          final decoded = jsonDecode(res.body);
-          body = decoded is Map<String, dynamic> ? decoded : {};
-        } catch (_) {
-          if (!_popped && sheetCtx.mounted) {
-            setS(() { loading = false; errorMsg = 'Réponse invalide du serveur'; });
-          }
-          return false;
-        }
+      if (verifyResult.verified) return true;
 
-        if (res.statusCode == 200 && body['verified'] == true) {
-          return true;
-        }
-
-        final code = body['code']?.toString() ?? '';
-        if (!_popped && sheetCtx.mounted) {
-          if (code == 'OTP_LOCKED' || res.statusCode == 429) {
-            setS(() { locked = true; loading = false; errorMsg = 'Commande verrouillée — contactez l\'admin'; });
-          } else {
-            final raw = body['message'];
-            setS(() { loading = false; errorMsg = raw is String ? raw : 'Code incorrect'; });
-          }
-        }
-        return false;
-      } catch (e) {
-        if (!_popped && sheetCtx.mounted) {
-          setS(() { loading = false; errorMsg = 'Erreur réseau — réessayez'; });
-        }
-        return false;
+      if (!popped && sheetCtx.mounted) {
+        setS(() {
+          loading = false;
+          locked = verifyResult.locked;
+          errorMsg = verifyResult.errorMessage ?? 'Code incorrect';
+        });
       }
+      return false;
     }
 
     final result = await showModalBottomSheet<bool>(
@@ -737,51 +695,209 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
             ),
             child: SafeArea(
               top: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    Container(width: 40, height: 4, margin: const EdgeInsets.only(bottom: 20),
-                      decoration: BoxDecoration(color: Colors.white.withOpacity(0.15), borderRadius: BorderRadius.circular(2))),
-                    Container(width: 52, height: 52, decoration: const BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: [Color(0xFFD97706), Color(0xFFB45309)])),
-                      child: const Icon(Icons.shield_rounded, color: Colors.white, size: 24)),
-                    const SizedBox(height: 14),
-                    Text('Code de sécurité', style: GoogleFonts.outfit(fontSize: 18, fontWeight: FontWeight.w800, color: Colors.white)),
-                    const SizedBox(height: 4),
-                    Text('Demandez le code 5 chiffres au client', style: GoogleFonts.inter(fontSize: 12, color: Colors.white.withOpacity(0.5))),
-                    const SizedBox(height: 20),
-                    Row(mainAxisAlignment: MainAxisAlignment.center, children: List.generate(5, (i) => Container(
-                        margin: const EdgeInsets.symmetric(horizontal: 4), width: 52, height: 60,
-                        decoration: BoxDecoration(color: const Color(0xFF1E293B), borderRadius: BorderRadius.circular(14), border: Border.all(color: errorMsg != null ? const Color(0xFFEF4444).withOpacity(0.7) : const Color(0xFFD97706).withOpacity(0.4), width: 1.5)),
-                        child: TextFormField(controller: controllers[i], focusNode: focuses[i], enabled: !loading && !locked, keyboardType: TextInputType.number, maxLength: 1, textAlign: TextAlign.center,
-                          style: GoogleFonts.outfit(fontSize: 26, fontWeight: FontWeight.w900, color: const Color(0xFFFBBF24)),
-                          decoration: const InputDecoration(border: InputBorder.none, counterText: '', contentPadding: EdgeInsets.zero),
-                          onChanged: (v) {
-                            if (v.isNotEmpty && i < 4) focuses[i + 1].requestFocus();
-                            else if (v.isEmpty && i > 0) focuses[i - 1].requestFocus();
-                            if (controllers.every((c) => c.text.isNotEmpty)) {
-                              submit(setS, sheetCtx).then((ok) {
-                                if (ok == true && !_popped && sheetCtx.mounted) { _popped = true; Navigator.pop(sheetCtx, true); }
-                              });
-                            }
-                          },
-                        ),
-                      ))),
-                    if (errorMsg != null) ...[
-                      const SizedBox(height: 12),
-                      Container(width: double.infinity, padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                        decoration: BoxDecoration(color: locked ? const Color(0xFF7F1D1D).withOpacity(0.3) : const Color(0xFFEF4444).withOpacity(0.12), borderRadius: BorderRadius.circular(10), border: Border.all(color: locked ? const Color(0xFFEF4444).withOpacity(0.5) : const Color(0xFFEF4444).withOpacity(0.25))),
-                        child: Row(children: [Icon(locked ? Icons.lock_rounded : Icons.error_outline_rounded, size: 14, color: const Color(0xFFEF4444)), const SizedBox(width: 8), Expanded(child: Text(errorMsg!, style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFFFCA5A5), height: 1.4)))]),
+                  Container(
+                    width: 40,
+                    height: 4,
+                    margin: const EdgeInsets.only(bottom: 20),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withOpacity(0.15),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                  Container(
+                    width: 52,
+                    height: 52,
+                    decoration: const BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: LinearGradient(
+                        colors: [Color(0xFFD97706), Color(0xFFB45309)],
                       ),
-                    ],
-                    const SizedBox(height: 20),
-                    if (loading) const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: CircularProgressIndicator(color: Color(0xFFD97706)))
-                    else if (!locked) ...[
-                      SizedBox(width: double.infinity, child: ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFD97706), foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 14), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
-                        onPressed: () async { final ok = await submit(setS, sheetCtx); if (ok == true && !_popped && sheetCtx.mounted) { _popped = true; Navigator.pop(sheetCtx, true); } },
-                        child: Text('Confirmer la livraison', style: GoogleFonts.outfit(fontSize: 15, fontWeight: FontWeight.w800)))),
-                      const SizedBox(height: 8),
-                      TextButton(onPressed: () { if (!_popped && sheetCtx.mounted) { _popped = true; Navigator.pop(sheetCtx, false); } }, child: Text('Annuler', style: GoogleFonts.inter(color: Colors.white.withOpacity(0.4)))),
-                    ] else TextButton(onPressed: () { if (!_popped && sheetCtx.mounted) { _popped = true; Navigator.pop(sheetCtx, false); } }, child: Text('Fermer', style: GoogleFonts.inter(color: Colors.white.withOpacity(0.4)))),
+                    ),
+                    child: const Icon(Icons.shield_rounded,
+                        color: Colors.white, size: 24),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    'Code de sécurité',
+                    style: GoogleFonts.outfit(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Demandez le code 5 chiffres au client',
+                    style: GoogleFonts.inter(
+                      fontSize: 12,
+                      color: Colors.white.withOpacity(0.5),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  Row(
+                    children: List.generate(
+                      5,
+                      (i) => Expanded(
+                        child: Container(
+                          margin: const EdgeInsets.symmetric(horizontal: 4),
+                          height: 60,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF1E293B),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: errorMsg != null
+                                  ? const Color(0xFFEF4444).withOpacity(0.7)
+                                  : const Color(0xFFD97706).withOpacity(0.4),
+                              width: 1.5,
+                            ),
+                          ),
+                          child: TextFormField(
+                            controller: controllers[i],
+                            focusNode: focuses[i],
+                            enabled: !loading && !locked,
+                            keyboardType: TextInputType.number,
+                            maxLength: 1,
+                            textAlign: TextAlign.center,
+                            style: GoogleFonts.outfit(
+                              fontSize: 24,
+                              fontWeight: FontWeight.w900,
+                              color: const Color(0xFFFBBF24),
+                            ),
+                            decoration: const InputDecoration(
+                              border: InputBorder.none,
+                              counterText: '',
+                              contentPadding: EdgeInsets.zero,
+                            ),
+                            onChanged: (v) {
+                              if (v.isNotEmpty && i < 4) {
+                                focuses[i + 1].requestFocus();
+                              } else if (v.isEmpty && i > 0) {
+                                focuses[i - 1].requestFocus();
+                              }
+                              if (controllers.every((c) => c.text.isNotEmpty)) {
+                                submit(setS, sheetCtx).then((ok) {
+                                  if (ok == true &&
+                                      !popped &&
+                                      sheetCtx.mounted) {
+                                    popped = true;
+                                    Navigator.pop(sheetCtx, true);
+                                  }
+                                });
+                              }
+                            },
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (errorMsg != null) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: locked
+                            ? const Color(0xFF7F1D1D).withOpacity(0.3)
+                            : const Color(0xFFEF4444).withOpacity(0.12),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: locked
+                              ? const Color(0xFFEF4444).withOpacity(0.5)
+                              : const Color(0xFFEF4444).withOpacity(0.25),
+                        ),
+                      ),
+                      child: Row(children: [
+                        Icon(
+                          locked
+                              ? Icons.lock_rounded
+                              : Icons.error_outline_rounded,
+                          size: 14,
+                          color: const Color(0xFFEF4444),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            errorMsg!,
+                            style: GoogleFonts.inter(
+                              fontSize: 11,
+                              color: const Color(0xFFFCA5A5),
+                              height: 1.4,
+                            ),
+                          ),
+                        ),
+                      ]),
+                    ),
+                  ],
+                  const SizedBox(height: 20),
+                  if (loading)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 8),
+                      child: CircularProgressIndicator(color: Color(0xFFD97706)),
+                    )
+                  else if (!locked) ...[
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFFD97706),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                        ),
+                        onPressed: () async {
+                          final ok = await submit(setS, sheetCtx);
+                          if (ok == true && !popped && sheetCtx.mounted) {
+                            popped = true;
+                            Navigator.pop(sheetCtx, true);
+                          }
+                        },
+                        child: Text(
+                          'Confirmer la livraison',
+                          style: GoogleFonts.outfit(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextButton(
+                      onPressed: () {
+                        if (!popped && sheetCtx.mounted) {
+                          popped = true;
+                          Navigator.pop(sheetCtx, false);
+                        }
+                      },
+                      child: Text(
+                        'Annuler',
+                        style: GoogleFonts.inter(
+                          color: Colors.white.withOpacity(0.4),
+                        ),
+                      ),
+                    ),
+                  ] else
+                    TextButton(
+                      onPressed: () {
+                        if (!popped && sheetCtx.mounted) {
+                          popped = true;
+                          Navigator.pop(sheetCtx, false);
+                        }
+                      },
+                      child: Text(
+                        'Fermer',
+                        style: GoogleFonts.inter(
+                          color: Colors.white.withOpacity(0.4),
+                        ),
+                      ),
+                    ),
                 ]),
               ),
             ),
@@ -790,160 +906,192 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
       ),
     );
 
-    for (final c in controllers) c.dispose();
-    for (final f in focuses) f.dispose();
+    for (final c in controllers) {
+      c.dispose();
+    }
+    for (final f in focuses) {
+      f.dispose();
+    }
     return result ?? false;
   }
 
-  // ── Step advancement ──────────────────────────────────────────
-  void _advance() async {
-    // ── GoEat 5-phase advance ──────────────────────────────────────────
-    if (m.service == ServiceType.goEat) {
-      // Phase 4: at client — require OTP before confirming delivery
-      if (_goEatPhase == _GoEatPhase.atClient) {
-        final verified = await _showOtpDialog(m.id);
-        if (!verified) return;
+  // ── Step advancement (double-tap guarded) ───────────────────────
+  Future<void> _advance() async {
+    if (_advancing) return;
+    _advancing = true;
+    try {
+      // ── GoEat 5-phase advance ────────────────────────────────────────
+      if (m.service == ServiceType.goEat) {
+        if (_goEatPhase == _GoEatPhase.atClient) {
+          final verified = await _showOtpDialog(m.id);
+          if (!verified || !mounted) return;
+          _stepCtrl.reverse().then((_) {
+            if (!mounted) return;
+            setState(() {
+              _goEatPhase = _GoEatPhase.confirmed;
+              m.currentStep = DeliveryStep.delivered;
+              m.status = MissionStatus.completed;
+              m.orderStatus = 'pending_verification';
+            });
+            _socket.sendStatus(m.id, 'done');
+            _socket.endMission();
+            _stepCtrl.forward();
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              content: Row(children: [
+                const Icon(Icons.check_circle_rounded, color: Colors.white),
+                const SizedBox(width: 10),
+                Text(
+                  'Livraison GoEat confirmée ! +${m.price.toStringAsFixed(0)} DH 🎉',
+                  style: GoogleFonts.outfit(
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
+                ),
+              ]),
+              backgroundColor: const Color(0xFF15803D),
+              behavior: SnackBarBehavior.floating,
+              duration: const Duration(seconds: 4),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ));
+            Future.delayed(const Duration(seconds: 2), () {
+              if (mounted) Navigator.pop(context);
+            });
+          });
+          return;
+        }
+
         _stepCtrl.reverse().then((_) {
+          if (!mounted) return;
           setState(() {
-            _goEatPhase = _GoEatPhase.confirmed;
-            m.currentStep = DeliveryStep.delivered;
-            m.status = MissionStatus.completed;
+            switch (_goEatPhase) {
+              case _GoEatPhase.atRestaurant:
+                _goEatPhase = _GoEatPhase.gotOrder;
+                m.currentStep = DeliveryStep.enRoute;
+                _socket.sendStatus(m.id, 'accepted');
+                _updateBookingStatus(m.id, 'accepted');
+                break;
+
+              case _GoEatPhase.gotOrder:
+                _goEatPhase = _GoEatPhase.enRoute;
+                m.currentStep = DeliveryStep.enRoute;
+                m.enRouteAt = DateTime.now();
+                _socket.sendStatusWithData(
+                  m.id,
+                  'en_route',
+                  {'estimatedMinutes': m.estimatedMinutes},
+                );
+                _updateBookingStatus(m.id, 'delivering');
+                _routePoints = [];
+                _routeBounds = null;
+                _routeDistanceKm = null;
+                _lastRouteFetch = null;
+                _routeFetchInProgress = false;
+                _fetchGoogleRoute();
+                break;
+
+              case _GoEatPhase.enRoute:
+                _goEatPhase = _GoEatPhase.atClient;
+                m.currentStep = DeliveryStep.arrived;
+                _socket.sendStatus(m.id, 'arrived');
+                _updateBookingStatus(m.id, 'arrived');
+                break;
+
+              case _GoEatPhase.atClient:
+              case _GoEatPhase.confirmed:
+                break;
+            }
           });
-          _socket.sendStatus(m.id, 'done');
-          _socket.endMission();
           _stepCtrl.forward();
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Row(children: [
-              const Icon(Icons.check_circle_rounded, color: Colors.white),
-              const SizedBox(width: 10),
-              Text('Livraison GoEat confirmée ! +${m.price.toStringAsFixed(0)} DH 🎉',
-                style: GoogleFonts.outfit(fontWeight: FontWeight.w600, color: Colors.white)),
-            ]),
-            backgroundColor: const Color(0xFF15803D),
-            behavior: SnackBarBehavior.floating,
-            duration: const Duration(seconds: 4),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          ));
-          Future.delayed(const Duration(seconds: 2), () {
-            if (mounted) Navigator.pop(context);
-          });
         });
         return;
       }
 
-      // Phases 1–3 — step forward
-      _stepCtrl.reverse().then((_) {
-        setState(() {
-          switch (_goEatPhase) {
-            case _GoEatPhase.atRestaurant:
-              // “J’y suis” — driver arrived at restaurant
-              _goEatPhase = _GoEatPhase.gotOrder;
-              m.currentStep = DeliveryStep.enRoute; // intermediate
-              _socket.sendStatus(m.id, 'accepted');
-              _updateBookingStatus(m.id, 'accepted');
-              break;
+      // ── GoWash / default flow ───────────────────────────────────────
+      if (m.currentStep == DeliveryStep.arrived) {
+        final minutes = await _showDurationPicker();
+        if (minutes == null || !mounted) return;
+        _washDurationSeconds = minutes * 60;
+        _socket.sendStatusWithData(
+          m.id,
+          'washing',
+          {'estimatedSeconds': _washDurationSeconds},
+        );
+        _updateBookingStatus(m.id, 'washing');
+        _stepCtrl.reverse().then((_) {
+          if (!mounted) return;
+          setState(() {
+            m.currentStep = DeliveryStep.delivered;
+            m.estimatedMinutes = minutes;
+            m.status = MissionStatus.active;
+          });
+          _stepCtrl.forward();
+          _startWashTimer();
+        });
+        return;
+      }
 
-            case _GoEatPhase.gotOrder:
-              // “Récupéré” — picked up order, switching to leg 2
-              _goEatPhase = _GoEatPhase.enRoute;
+      _stepCtrl.reverse().then((_) {
+        if (!mounted) return;
+        setState(() {
+          switch (m.currentStep) {
+            case DeliveryStep.accepted:
               m.currentStep = DeliveryStep.enRoute;
               m.enRouteAt = DateTime.now();
-              _socket.sendStatusWithData(m.id, 'en_route', {'estimatedMinutes': m.estimatedMinutes});
-              _updateBookingStatus(m.id, 'delivering');
-              // Switch map leg to client destination
-              _routePoints = [];
-              _routeBounds = null;
-              _lastRouteFetch = null;
-              _routeFetchInProgress = false;
-              _fetchGoogleRoute();
+              m.estimatedMinutes = 14;
+              _socket.sendStatusWithData(
+                m.id,
+                'enroute',
+                {'estimatedMinutes': m.estimatedMinutes},
+              );
+              _updateBookingStatus(m.id, 'enroute');
               break;
-
-            case _GoEatPhase.enRoute:
-              // “Je suis arrivé” — driver at client
-              _goEatPhase = _GoEatPhase.atClient;
+            case DeliveryStep.enRoute:
               m.currentStep = DeliveryStep.arrived;
-              _socket.sendStatus(m.id, 'arrived');
-              _updateBookingStatus(m.id, 'arrived');
+              m.estimatedMinutes = 0;
+              _socket.sendStatus(m.id, 'surplace');
+              _updateBookingStatus(m.id, 'surplace');
               break;
-
-            case _GoEatPhase.atClient:
-            case _GoEatPhase.confirmed:
-              break; // handled above or done
+            case DeliveryStep.arrived:
+              break;
+            case DeliveryStep.delivered:
+              m.status = MissionStatus.completed;
+              _socket.sendStatus(m.id, 'done');
+              _updateBookingStatus(m.id, 'completed');
+              _socket.endMission();
+              break;
           }
         });
         _stepCtrl.forward();
-      });
-      return;
-    }
-
-    // ── GoWash / default flow ─────────────────────────────────────
-    if (m.currentStep == DeliveryStep.arrived) {
-      // Show duration picker before starting wash
-      final minutes = await _showDurationPicker();
-      if (minutes == null) return; // user cancelled
-      _washDurationSeconds = minutes * 60;
-      // Emit washing with duration so customer timer syncs
-      _socket.sendStatusWithData(m.id, 'washing', {'estimatedSeconds': _washDurationSeconds});
-      _updateBookingStatus(m.id, 'washing');
-      _stepCtrl.reverse().then((_) {
-        setState(() {
-          m.currentStep = DeliveryStep.delivered;
-          m.estimatedMinutes = minutes;
-          m.status = MissionStatus.active;
-        });
-        _stepCtrl.forward();
-        _startWashTimer();
-      });
-      return;
-    }
-
-    _stepCtrl.reverse().then((_) {
-      setState(() {
-        switch (m.currentStep) {
-          case DeliveryStep.accepted:
-            m.currentStep = DeliveryStep.enRoute;
-            m.enRouteAt = DateTime.now();
-            m.estimatedMinutes = 14;
-            // Send estimatedMinutes so customer ETA chip shows real time
-            _socket.sendStatusWithData(m.id, 'enroute', {'estimatedMinutes': m.estimatedMinutes});
-            _updateBookingStatus(m.id, 'enroute');
-            break;
-          case DeliveryStep.enRoute:
-            m.currentStep = DeliveryStep.arrived;
-            m.estimatedMinutes = 0;
-            _socket.sendStatus(m.id, 'surplace');
-            _updateBookingStatus(m.id, 'surplace');
-            break;
-          case DeliveryStep.arrived:
-            break; // handled above
-          case DeliveryStep.delivered:
-            // Washing complete — emit 'done' (customer listens for this)
-            m.status = MissionStatus.completed;
-            _socket.sendStatus(m.id, 'done');
-            _updateBookingStatus(m.id, 'completed');
-            _socket.endMission();
-            break;
+        if (m.status == MissionStatus.completed) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Row(children: [
+              const Icon(Icons.check_circle_rounded, color: Colors.white),
+              const SizedBox(width: 10),
+              Text(
+                'Mission terminée ! +${m.price.toStringAsFixed(0)} DH 🎉',
+                style: GoogleFonts.outfit(
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white,
+                ),
+              ),
+            ]),
+            backgroundColor: AppColors.success,
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 4),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+          ));
+          Future.delayed(const Duration(seconds: 2), () {
+            if (mounted) Navigator.pop(context);
+          });
         }
       });
-      _stepCtrl.forward();
-      if (m.status == MissionStatus.completed) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Row(children: [
-            const Icon(Icons.check_circle_rounded, color: Colors.white),
-            const SizedBox(width: 10),
-            Text('Mission terminée ! +${m.price.toStringAsFixed(0)} MAD 🎉',
-              style: GoogleFonts.outfit(fontWeight: FontWeight.w600, color: Colors.white)),
-          ]),
-          backgroundColor: AppColors.success,
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 4),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        ));
-        Future.delayed(const Duration(seconds: 2), () {
-          if (mounted) Navigator.pop(context);
-        });
-      }
-    });
+    } finally {
+      _advancing = false;
+    }
   }
 
   // ── GoEat phase descriptors (short, clean labels) ─────────────────
@@ -1076,7 +1224,7 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
                     color: AppColors.divider),
                   const Icon(Icons.straighten_rounded, size: 16, color: AppColors.textHint),
                   const SizedBox(width: 6),
-                  Text('${m.distance} km',
+                  Text('${(_routeDistanceKm ?? m.distance).toStringAsFixed(1)} km',
                     style: GoogleFonts.outfit(fontSize: 15, fontWeight: FontWeight.w700)),
                 ]),
               ))),
@@ -1113,7 +1261,8 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
                       const SizedBox(width: 8),
                       Text(
                         m.service == ServiceType.goEat &&
-                                m.currentStep == DeliveryStep.accepted
+                                (_goEatPhase == _GoEatPhase.atRestaurant ||
+                                    _goEatPhase == _GoEatPhase.gotOrder)
                             ? 'Restaurant'
                             : 'Naviguer',
                         style: GoogleFonts.outfit(
@@ -1134,10 +1283,15 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
         // ── Step Progress ──────────────────────────────────────
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
-          child: _HorizontalSteps(currentStep: m.currentStep, isWashing: _isWashing),
+          child: _HorizontalSteps(
+            currentStep: m.currentStep,
+            isWashing: _isWashing,
+            isGoEat: m.service == ServiceType.goEat,
+            goEatStepIndex: _goEatPhase.index,
+          ),
         ),
 
-        // ── Bottom card ────────────────────────────────────────
+        // ── Bottom card (scrollable body + pinned action bar) ──
         Expanded(
           child: Container(
             margin: const EdgeInsets.fromLTRB(16, 12, 16, 16),
@@ -1150,90 +1304,105 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
             child: FadeTransition(
               opacity: _stepCtrl,
               child: Column(children: [
-                // Client info
-                Row(children: [
-                  Container(width: 50, height: 50,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                          colors: [m.service.color, m.service.color.withOpacity(0.7)]),
-                      borderRadius: BorderRadius.circular(16)),
-                    child: Center(child: Text(
-                      m.clientName.split(' ').map((w) => w.isNotEmpty ? w[0] : '').take(2).join(),
-                      style: GoogleFonts.outfit(color: Colors.white,
-                          fontWeight: FontWeight.w800, fontSize: 18)))),
-                  const SizedBox(width: 12),
-                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(m.clientName, style: GoogleFonts.outfit(fontSize: 17,
-                        fontWeight: FontWeight.w700, color: AppColors.text)),
-                    Row(children: [
-                      const Icon(Icons.star_rounded, size: 13, color: AppColors.gold),
-                      Text(' 4.9 · ${m.service.label}',
-                        style: GoogleFonts.inter(fontSize: 12, color: AppColors.textSecondary)),
-                    ]),
-                  ])),
-                  GestureDetector(
-                    onTap: _callClient,
-                    child: Container(
-                      width: 44, height: 44,
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFF16A34A), Color(0xFF15803D)],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                        borderRadius: BorderRadius.circular(14),
-                        boxShadow: [
-                          BoxShadow(
-                            color: const Color(0xFF16A34A).withOpacity(0.35),
-                            blurRadius: 10, offset: const Offset(0, 3))
+                Expanded(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        // Client info
+                        Row(children: [
+                          Container(width: 50, height: 50,
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                  colors: [m.service.color, m.service.color.withOpacity(0.7)]),
+                              borderRadius: BorderRadius.circular(16)),
+                            child: Center(child: Text(
+                              m.clientName.split(' ').map((w) => w.isNotEmpty ? w[0] : '').take(2).join(),
+                              style: GoogleFonts.outfit(color: Colors.white,
+                                  fontWeight: FontWeight.w800, fontSize: 18)))),
+                          const SizedBox(width: 12),
+                          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(m.clientName, style: GoogleFonts.outfit(fontSize: 17,
+                                fontWeight: FontWeight.w700, color: AppColors.text)),
+                            Text(m.service.label,
+                              style: GoogleFonts.inter(fontSize: 12, color: AppColors.textSecondary)),
+                          ])),
+                          GestureDetector(
+                            onTap: _callClient,
+                            child: Container(
+                              width: 44, height: 44,
+                              decoration: BoxDecoration(
+                                gradient: const LinearGradient(
+                                  colors: [Color(0xFF16A34A), Color(0xFF15803D)],
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                ),
+                                borderRadius: BorderRadius.circular(14),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: const Color(0xFF16A34A).withOpacity(0.35),
+                                    blurRadius: 10, offset: const Offset(0, 3))
+                                ],
+                              ),
+                              child: const Icon(Icons.phone_rounded, color: Colors.white, size: 20))),
+                          const SizedBox(width: 8),
+                        ]),
+
+                        const SizedBox(height: 14),
+                        const Divider(color: AppColors.divider, height: 1),
+                        const SizedBox(height: 14),
+
+                        if (_showPrepCountdown && (_prepTotalSeconds ?? 0) > 0) ...[
+                          _PrepTimeCard(
+                            remainingSeconds: _prepRemainingSeconds,
+                            totalSeconds: _prepTotalSeconds!,
+                            pulse: _pulseCtrl,
+                          ),
+                          const SizedBox(height: 14),
                         ],
-                      ),
-                      child: const Icon(Icons.phone_rounded, color: Colors.white, size: 20))),
-                  const SizedBox(width: 8),
-                ]),
 
-                const SizedBox(height: 14),
-                const Divider(color: AppColors.divider, height: 1),
-                const SizedBox(height: 14),
+                        // Wash progress card OR route info
+                        if (_isWashing) ...[
+                          _buildWashProgressCard(),
+                          const SizedBox(height: 14),
+                        ] else if (m.service == ServiceType.goEat &&
+                            (_goEatPhase == _GoEatPhase.atRestaurant ||
+                                _goEatPhase == _GoEatPhase.gotOrder)) ...[
+                          const _TrackRow(Icons.my_location_rounded, Color(0xFFFF6D00),
+                              'VOTRE POSITION', 'En déplacement vers le restaurant'),
+                          Padding(padding: const EdgeInsets.only(left: 9),
+                            child: Container(width: 1.5, height: 14,
+                              decoration: BoxDecoration(gradient: LinearGradient(
+                                colors: [const Color(0xFFFF6D00).withOpacity(0.6), AppColors.primary.withOpacity(0.6)],
+                                begin: Alignment.topCenter, end: Alignment.bottomCenter)))),
+                          _TrackRow(Icons.restaurant_rounded, AppColors.primary,
+                              'RESTAURANT 🍽️', m.pickupAddress),
+                          Padding(padding: const EdgeInsets.only(left: 9),
+                            child: Container(width: 1.5, height: 14,
+                              decoration: BoxDecoration(gradient: LinearGradient(
+                                colors: [AppColors.primary.withOpacity(0.4), AppColors.danger.withOpacity(0.4)],
+                                begin: Alignment.topCenter, end: Alignment.bottomCenter)))),
+                          _TrackRow(Icons.location_on_rounded, AppColors.danger,
+                              'LIVRAISON CLIENT', m.destinationAddress),
+                          const SizedBox(height: 14),
+                        ] else ...[
+                          _TrackRow(Icons.radio_button_checked_rounded, AppColors.primary,
+                              'DÉPART', m.pickupAddress),
+                          Padding(padding: const EdgeInsets.only(left: 9),
+                            child: Container(width: 1.5, height: 14,
+                              decoration: BoxDecoration(gradient: LinearGradient(
+                                colors: [AppColors.primary.withOpacity(0.6), AppColors.danger.withOpacity(0.6)],
+                                begin: Alignment.topCenter, end: Alignment.bottomCenter)))),
+                          _TrackRow(Icons.location_on_rounded, AppColors.danger,
+                              'DESTINATION', m.destinationAddress),
+                          const SizedBox(height: 14),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
 
-                // Wash progress card OR route info
-                if (_isWashing) ...[
-                  _buildWashProgressCard(),
-                  const SizedBox(height: 14),
-                ] else if (m.service == ServiceType.goEat &&
-                    m.currentStep == DeliveryStep.accepted) ...[
-                  // GoEat leg 1: heading to restaurant
-                  const _TrackRow(Icons.my_location_rounded, Color(0xFFFF6D00),
-                      'VOTRE POSITION', 'En déplacement vers le restaurant'),
-                  Padding(padding: const EdgeInsets.only(left: 9),
-                    child: Container(width: 1.5, height: 14,
-                      decoration: BoxDecoration(gradient: LinearGradient(
-                        colors: [const Color(0xFFFF6D00).withOpacity(0.6), AppColors.primary.withOpacity(0.6)],
-                        begin: Alignment.topCenter, end: Alignment.bottomCenter)))),
-                  _TrackRow(Icons.restaurant_rounded, AppColors.primary,
-                      'RESTAURANT 🍽️', m.pickupAddress),
-                  Padding(padding: const EdgeInsets.only(left: 9),
-                    child: Container(width: 1.5, height: 14,
-                      decoration: BoxDecoration(gradient: LinearGradient(
-                        colors: [AppColors.primary.withOpacity(0.4), AppColors.danger.withOpacity(0.4)],
-                        begin: Alignment.topCenter, end: Alignment.bottomCenter)))),
-                  _TrackRow(Icons.location_on_rounded, AppColors.danger,
-                      'LIVRAISON CLIENT', m.destinationAddress),
-                  const SizedBox(height: 14),
-                ] else ...[
-                  _TrackRow(Icons.radio_button_checked_rounded, AppColors.primary,
-                      'DÉPART', m.pickupAddress),
-                  Padding(padding: const EdgeInsets.only(left: 9),
-                    child: Container(width: 1.5, height: 14,
-                      decoration: BoxDecoration(gradient: LinearGradient(
-                        colors: [AppColors.primary.withOpacity(0.6), AppColors.danger.withOpacity(0.6)],
-                        begin: Alignment.topCenter, end: Alignment.bottomCenter)))),
-                  _TrackRow(Icons.location_on_rounded, AppColors.danger,
-                      'DESTINATION', m.destinationAddress),
-                  const SizedBox(height: 14),
-                ],
-
-                const Spacer(),
+                const SizedBox(height: 10),
 
                 // ── GoEat premium action section ────────────────────────
                 if (m.service == ServiceType.goEat) ...[
@@ -1461,60 +1630,87 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
   }
 }
 
-// ── Horizontal step progress ────────────────────────────────────
+// ── Horizontal step progress (5 steps for GoEat, 4 for GoWash) ──────────────
 class _HorizontalSteps extends StatelessWidget {
   final DeliveryStep currentStep;
   final bool isWashing;
-  const _HorizontalSteps({required this.currentStep, this.isWashing = false});
+  final bool isGoEat;
+  final int goEatStepIndex;
+  const _HorizontalSteps({
+    required this.currentStep,
+    this.isWashing = false,
+    this.isGoEat = false,
+    this.goEatStepIndex = 0,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final labels = ['Accepté', 'En route', 'Sur place', isWashing ? 'Lavage 🧹' : 'Terminé'];
+    final labels = isGoEat
+        ? const ['Retrait', 'Collecte', 'En route', 'Client', 'Livrée']
+        : ['Accepté', 'En route', 'Sur place', isWashing ? 'Lavage 🧹' : 'Terminé'];
+    final icons = isGoEat
+        ? const [
+            Icons.storefront_rounded,
+            Icons.shopping_bag_rounded,
+            Icons.delivery_dining_rounded,
+            Icons.home_rounded,
+            Icons.check_circle_rounded,
+          ]
+        : DeliveryStep.values.map((s) => s.icon).toList();
+    final activeIdx = isGoEat
+        ? goEatStepIndex.clamp(0, labels.length - 1)
+        : currentStep.stepIndex;
+
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(18),
         boxShadow: [BoxShadow(color: AppColors.text.withOpacity(0.04),
             blurRadius: 12, offset: const Offset(0, 4))]),
-      child: Row(children: List.generate(DeliveryStep.values.length * 2 - 1, (i) {
+      child: Row(children: List.generate(labels.length * 2 - 1, (i) {
         if (i.isOdd) {
           final stepIdx = i ~/ 2;
-          final done = stepIdx < currentStep.stepIndex;
+          final done = stepIdx < activeIdx;
           return Expanded(child: Container(height: 2.5, decoration: BoxDecoration(
             gradient: done ? AppColors.gradientPrimary : null,
             color: done ? null : AppColors.divider,
             borderRadius: BorderRadius.circular(2))));
         }
-        final step = DeliveryStep.values[i ~/ 2];
-        final done = step.stepIndex < currentStep.stepIndex;
-        final isCurrent = step == currentStep;
-        final label = labels[i ~/ 2];
+        final idx = i ~/ 2;
+        final done = idx < activeIdx;
+        final isCurrent = idx == activeIdx;
+        final label = labels[idx];
+        final accent = isGoEat
+            ? AppColors.goEat
+            : (isWashing ? const Color(0xFF7C3AED) : AppColors.primary);
         return Column(mainAxisSize: MainAxisSize.min, children: [
           AnimatedContainer(duration: const Duration(milliseconds: 300),
             width: isCurrent ? 30 : 26, height: isCurrent ? 30 : 26,
             decoration: BoxDecoration(
               gradient: (done || isCurrent)
-                  ? (isWashing && isCurrent
-                      ? const LinearGradient(colors: [Color(0xFF7C3AED), Color(0xFF5B21B6)])
-                      : AppColors.gradientPrimary)
+                  ? (isGoEat
+                      ? const LinearGradient(colors: [Color(0xFFE65100), Color(0xFFFF6D00)])
+                      : (isWashing && isCurrent
+                          ? const LinearGradient(colors: [Color(0xFF7C3AED), Color(0xFF5B21B6)])
+                          : AppColors.gradientPrimary))
                   : null,
               color: (done || isCurrent) ? null : AppColors.background,
               shape: BoxShape.circle,
               border: isCurrent ? null : Border.all(
-                  color: done ? AppColors.primary : AppColors.divider, width: 2),
+                  color: done ? accent : AppColors.divider, width: 2),
               boxShadow: isCurrent ? [BoxShadow(
-                color: (isWashing ? const Color(0xFF7C3AED) : AppColors.primary).withOpacity(0.4),
+                color: accent.withOpacity(0.4),
                 blurRadius: 10, spreadRadius: 1)] : null,
             ),
-            child: Icon(done ? Icons.check_rounded : step.icon,
+            child: Icon(done ? Icons.check_rounded : icons[idx],
                 size: isCurrent ? 15 : 13,
                 color: (done || isCurrent) ? Colors.white : AppColors.textHint)),
           const SizedBox(height: 5),
           Text(label, style: GoogleFonts.inter(fontSize: 9,
               fontWeight: isCurrent ? FontWeight.w800 : FontWeight.w500,
               color: isCurrent
-                  ? (isWashing ? const Color(0xFF7C3AED) : AppColors.primary)
+                  ? accent
                   : (done ? AppColors.textSecondary : AppColors.textHint))),
         ]);
       })),
