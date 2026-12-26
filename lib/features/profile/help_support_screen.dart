@@ -136,11 +136,11 @@ class HelpSupportScreen extends StatelessWidget {
                 color: Colors.black.withOpacity(0.04),
                 blurRadius: 12, offset: const Offset(0, 4))],
             ),
-            child: Column(children: [
+            child: const Column(children: [
               _ContactInfoRow(Icons.phone_outlined, 'Téléphone', _supportDisplay, AppColors.primary),
-              const Divider(height: 20, thickness: 0.5),
+              Divider(height: 20, thickness: 0.5),
               _ContactInfoRow(Icons.email_outlined, 'Email', _supportEmail, AppColors.info),
-              const Divider(height: 20, thickness: 0.5),
+              Divider(height: 20, thickness: 0.5),
               _ContactInfoRow(Icons.schedule_rounded, 'Horaires', 'Lun–Dim · 08h–22h', AppColors.warning),
             ]),
           ),
@@ -153,30 +153,30 @@ class HelpSupportScreen extends StatelessWidget {
               fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.text)),
           const SizedBox(height: 14),
 
-          _FaqItem(
+          const _FaqItem(
             q: 'Comment accepter une mission ?',
             a: 'Depuis l\'onglet Carte, une fiche de mission apparaît automatiquement. '
                'Appuyez sur «Accepter» dans les 30 secondes pour confirmer.',
           ),
-          _FaqItem(
+          const _FaqItem(
             q: 'Que faire si le client ne répond pas ?',
             a: 'Patientez 5 minutes à l\'adresse indiquée. Si pas de réponse, '
                'contactez le support via le bouton «Appeler» ci-dessus.',
           ),
-          _FaqItem(
+          const _FaqItem(
             q: 'Comment contester un paiement ?',
             a: 'Envoyez un email à $_supportEmail avec votre ID de mission '
                'et le montant concerné. Notre équipe répond sous 24h.',
           ),
-          _FaqItem(
+          const _FaqItem(
             q: 'Comment signaler un problème technique ?',
             a: 'Appelez le support ou envoyez un email avec une capture d\'écran '
                'de l\'erreur. Précisez votre numéro de téléphone enregistré.',
           ),
-          _FaqItem(
-            q: 'Comment recharger mon solde ?',
-            a: 'Rendez-vous dans l\'onglet Wallet et appuyez sur «Recharger». '
-               'Suivez les instructions de paiement.',
+          const _FaqItem(
+            q: 'Comment recevoir mon paiement ?',
+            a: 'Consultez votre solde dans l\'onglet Wallet et contactez votre '
+               'responsable GO212 pour recevoir votre paiement en espèces ou par virement.',
           ),
 
           const SizedBox(height: 30),
@@ -246,14 +246,17 @@ class _ContactInfoRow extends StatelessWidget {
       child: Icon(icon, size: 18, color: color),
     ),
     const SizedBox(width: 12),
-    Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(label,
-        style: GoogleFonts.inter(
-          fontSize: 10, color: AppColors.textHint, fontWeight: FontWeight.w500)),
-      Text(value,
-        style: GoogleFonts.outfit(
-          fontSize: 14, color: AppColors.text, fontWeight: FontWeight.w600)),
-    ]),
+    Expanded(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(label,
+          style: GoogleFonts.inter(
+            fontSize: 10, color: AppColors.textHint, fontWeight: FontWeight.w500)),
+        Text(value,
+          overflow: TextOverflow.ellipsis,
+          style: GoogleFonts.outfit(
+            fontSize: 14, color: AppColors.text, fontWeight: FontWeight.w600)),
+      ]),
+    ),
   ]);
 }
 

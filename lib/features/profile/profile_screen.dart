@@ -1,8 +1,7 @@
 import 'package:driver_app/core/constants/app_assets.dart';
 import 'package:driver_app/core/constants/app_colors.dart';
 import 'package:driver_app/core/data/driver_store.dart';
-import 'package:driver_app/core/services/app_storage.dart';
-import 'package:driver_app/core/services/driver_socket_service.dart';
+import 'package:driver_app/core/repositories/auth_repository.dart';
 import 'package:driver_app/features/auth/login_screen.dart';
 import 'package:driver_app/features/profile/help_support_screen.dart';
 import 'package:flutter/material.dart';
@@ -14,59 +13,77 @@ class ProfileScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final store = DriverStore.instance;
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      body: CustomScrollView(
-        slivers: [
-          // ── Premium Profile Header ──
-          SliverToBoxAdapter(
-            child: Container(
-              decoration: const BoxDecoration(
-                gradient: AppColors.gradientPrimary,
-                borderRadius: BorderRadius.vertical(bottom: Radius.circular(32)),
-              ),
-              child: SafeArea(
-                bottom: false,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-                  child: Column(children: [
-                    // Header row
-                    Row(children: [
-                      Text(
-                        'Mon Profil',
-                        style: GoogleFonts.outfit(
-                          fontSize: 22, fontWeight: FontWeight.w800, color: Colors.white),
-                      ),
-                      const Spacer(),
-                      // Online status badge
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.15),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: Colors.white.withOpacity(0.25)),
-                        ),
-                        child: Row(mainAxisSize: MainAxisSize.min, children: [
-                          Container(
-                            width: 7, height: 7,
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF00FF7F),
-                              shape: BoxShape.circle,
-                              boxShadow: [BoxShadow(
-                                color: const Color(0xFF00FF7F).withOpacity(0.6),
-                                blurRadius: 6)],
-                            ),
-                          ),
-                          const SizedBox(width: 6),
+    return AnimatedBuilder(
+      animation: store,
+      builder: (context, _) {
+        final isOnline = store.isOnline;
+        return Scaffold(
+          backgroundColor: AppColors.background,
+          body: CustomScrollView(
+            slivers: [
+              // ── Premium Profile Header ──
+              SliverToBoxAdapter(
+                child: Container(
+                  decoration: const BoxDecoration(
+                    gradient: AppColors.gradientPrimary,
+                    borderRadius:
+                        BorderRadius.vertical(bottom: Radius.circular(32)),
+                  ),
+                  child: SafeArea(
+                    bottom: false,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+                      child: Column(children: [
+                        Row(children: [
                           Text(
-                            'EN LIGNE',
-                            style: GoogleFonts.inter(
-                              fontSize: 10, fontWeight: FontWeight.w800,
-                              color: Colors.white, letterSpacing: 0.8),
+                            'Mon Profil',
+                            style: GoogleFonts.outfit(
+                                fontSize: 22,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white),
+                          ),
+                          const Spacer(),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withOpacity(0.15),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                  color: Colors.white.withOpacity(0.25)),
+                            ),
+                            child:
+                                Row(mainAxisSize: MainAxisSize.min, children: [
+                              Container(
+                                width: 7,
+                                height: 7,
+                                decoration: BoxDecoration(
+                                  color: isOnline
+                                      ? const Color(0xFF00FF7F)
+                                      : Colors.white54,
+                                  shape: BoxShape.circle,
+                                  boxShadow: isOnline
+                                      ? [
+                                          BoxShadow(
+                                              color: const Color(0xFF00FF7F)
+                                                  .withOpacity(0.6),
+                                              blurRadius: 6)
+                                        ]
+                                      : null,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                isOnline ? 'EN LIGNE' : 'HORS LIGNE',
+                                style: GoogleFonts.inter(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.white,
+                                    letterSpacing: 0.8),
+                              ),
+                            ]),
                           ),
                         ]),
-                      ),
-                    ]),
                     const SizedBox(height: 28),
 
                     // Avatar
@@ -112,9 +129,9 @@ class ProfileScreen extends StatelessWidget {
                       _Divider(),
                       _PStat('${store.totalCompleted}', 'Courses', Icons.motorcycle_rounded),
                       _Divider(),
-                      _PStat('${store.totalEarnings.toStringAsFixed(0)}', 'MAD', Icons.payments_rounded),
+                      _PStat(store.totalEarnings.toStringAsFixed(0), 'DH', Icons.payments_rounded),
                       _Divider(),
-                      _PStat('GO212', 'Driver', Icons.workspace_premium_rounded),
+                      const _PStat('GO212', 'Driver', Icons.workspace_premium_rounded),
                     ]),
                   ]),
                 ),
@@ -128,12 +145,12 @@ class ProfileScreen extends StatelessWidget {
             sliver: SliverList(
               delegate: SliverChildListDelegate([
 
-                _SectionTitle('COMPTE'),
+                _sectionTitle('COMPTE'),
                 const SizedBox(height: 12),
                 _InfoCard(store),
                 const SizedBox(height: 20),
 
-                _SectionTitle('SUPPORT'),
+                _sectionTitle('SUPPORT'),
                 const SizedBox(height: 12),
                 _MenuItem(
                   Icons.help_outline_rounded,
@@ -159,7 +176,7 @@ class ProfileScreen extends StatelessWidget {
 
                 Center(
                   child: Text(
-                    'GO212 Driver · v1.2.0 · Casablanca 🇲🇦',
+                    'GO212 Driver · v1.0.0 · Casablanca 🇲🇦',
                     style: GoogleFonts.inter(fontSize: 11, color: AppColors.textHint),
                   ),
                 ),
@@ -169,9 +186,11 @@ class ProfileScreen extends StatelessWidget {
         ],
       ),
     );
+      },
+    );
   }
 
-  Widget _SectionTitle(String t) => Padding(
+  Widget _sectionTitle(String t) => Padding(
     padding: const EdgeInsets.only(left: 4),
     child: Text(t,
       style: GoogleFonts.inter(
@@ -199,12 +218,7 @@ class ProfileScreen extends StatelessWidget {
           ElevatedButton(
             onPressed: () async {
               Navigator.pop(ctx);
-              // Clear stored credentials securely
-              final storage = AppStorage.instance;
-              await storage.delete(key: 'access_token');
-              await storage.delete(key: 'refresh_token');
-              // Disconnect socket
-              DriverSocketService.instance.disconnect();
+              await AuthRepository.instance.logout();
               if (context.mounted) {
                 Navigator.of(context).pushAndRemoveUntil(
                   MaterialPageRoute(builder: (_) => const LoginScreen()),
@@ -271,14 +285,17 @@ class _InfoRow extends StatelessWidget {
       child: Icon(icon, size: 18, color: color),
     ),
     const SizedBox(width: 12),
-    Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(label,
-        style: GoogleFonts.inter(
-          fontSize: 11, color: AppColors.textHint, fontWeight: FontWeight.w500)),
-      Text(value,
-        style: GoogleFonts.outfit(
-          fontSize: 14, color: AppColors.text, fontWeight: FontWeight.w600)),
-    ]),
+    Expanded(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(label,
+          style: GoogleFonts.inter(
+            fontSize: 11, color: AppColors.textHint, fontWeight: FontWeight.w500)),
+        Text(value,
+          overflow: TextOverflow.ellipsis,
+          style: GoogleFonts.outfit(
+            fontSize: 14, color: AppColors.text, fontWeight: FontWeight.w600)),
+      ]),
+    ),
   ]);
 }
 

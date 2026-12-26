@@ -38,6 +38,7 @@ class MapWidget extends StatefulWidget {
 
 class _MapWidgetState extends State<MapWidget> {
   GoogleMapController? _ctrl;
+  fm.MapController? _webCtrl;
   BitmapDescriptor? _driverIcon;
   BitmapDescriptor? _destIcon;
 
@@ -46,21 +47,37 @@ class _MapWidgetState extends State<MapWidget> {
   @override
   void initState() {
     super.initState();
+    if (kIsWeb) {
+      _webCtrl = fm.MapController();
+    }
     _loadCustomMarkers();
   }
 
   @override
   void didUpdateWidget(MapWidget old) {
     super.didUpdateWidget(old);
+    if (kIsWeb &&
+        _webCtrl != null &&
+        widget.driverPosition != null &&
+        widget.driverPosition != old.driverPosition &&
+        widget.routePoints.isEmpty) {
+      _webCtrl!.move(
+        ll.LatLng(
+          widget.driverPosition!.latitude,
+          widget.driverPosition!.longitude,
+        ),
+        widget.zoom,
+      );
+    }
     if (_ctrl == null) return;
 
     // 0. GPS just became ready (driver position arrived for first time)
     if (old.driverPosition == null && widget.driverPosition != null) {
       if (widget.routePoints.isNotEmpty || widget.routeBounds != null) {
-        // Route already loaded — fit bounds to show everything
-        Future.delayed(const Duration(milliseconds: 200), _fitRoute);
+        Future.delayed(const Duration(milliseconds: 200), () {
+          if (mounted) _fitRoute();
+        });
       } else {
-        // No route yet — snap to real driver position
         _ctrl!.animateCamera(
             CameraUpdate.newLatLngZoom(widget.driverPosition!, widget.zoom));
       }
@@ -132,7 +149,9 @@ class _MapWidgetState extends State<MapWidget> {
 
   @override
   void dispose() {
-    _ctrl?.dispose();
+    // GoogleMap owns its controller lifecycle; calling dispose() manually can
+    // double-dispose on newer platform implementations.
+    _webCtrl?.dispose();
     super.dispose();
   }
 
@@ -183,6 +202,9 @@ class _MapWidgetState extends State<MapWidget> {
     final picture = recorder.endRecording();
     final img = await picture.toImage(size.toInt(), (size + 6).toInt());
     final bytes = await img.toByteData(format: ui.ImageByteFormat.png);
+    img.dispose();
+    picture.dispose();
+    tp.dispose();
     // ignore: deprecated_member_use
     return BitmapDescriptor.fromBytes(bytes!.buffer.asUint8List());
   }
@@ -212,6 +234,7 @@ class _MapWidgetState extends State<MapWidget> {
       // ── Web fallback: flutter_map ─────────────────────────────
       final llCenter = ll.LatLng(center.latitude, center.longitude);
       return fm.FlutterMap(
+        mapController: _webCtrl,
         options: fm.MapOptions(
           initialCenter: llCenter,
           initialZoom: widget.zoom,
@@ -321,13 +344,18 @@ class _MapWidgetState extends State<MapWidget> {
         widget.onMapCreated?.call(ctrl);
         // Immediately fit to route if we already have points
         if (widget.routePoints.isNotEmpty || widget.routeBounds != null) {
-          Future.delayed(const Duration(milliseconds: 350), _fitRoute);
+          Future.delayed(const Duration(milliseconds: 350), () {
+            if (mounted) _fitRoute();
+          });
         } else if (widget.driverPosition != null) {
-          // No route yet — at least centre on driver
           Future.delayed(
             const Duration(milliseconds: 200),
-            () => ctrl.animateCamera(
-                CameraUpdate.newLatLngZoom(widget.driverPosition!, widget.zoom)),
+            () {
+              if (!mounted || widget.driverPosition == null) return;
+              ctrl.animateCamera(
+                CameraUpdate.newLatLngZoom(widget.driverPosition!, widget.zoom),
+              );
+            },
           );
         }
       },

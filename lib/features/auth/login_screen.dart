@@ -1,24 +1,23 @@
-import 'dart:convert';
 import 'dart:math' as math;
-import 'package:driver_app/core/config/app_config.dart';
 import 'package:driver_app/core/constants/app_colors.dart';
-import 'package:driver_app/core/data/driver_store.dart';
-import 'package:driver_app/core/services/app_storage.dart';
+import 'package:driver_app/core/repositories/auth_repository.dart';
 import 'package:driver_app/core/services/driver_socket_service.dart';
 import 'package:driver_app/features/navigation/main_shell.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:http/http.dart' as http;
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  const LoginScreen({super.key, this.authRepository});
+
+  final AuthRepository? authRepository;
+
   @override
   State<LoginScreen> createState() => _LoginScreenState();
 }
 
-class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStateMixin {
+class _LoginScreenState extends State<LoginScreen>
+    with SingleTickerProviderStateMixin {
   final _formKey = GlobalKey<FormState>();
   final _userCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
@@ -27,123 +26,76 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
   late Animation<double> _fade;
   late Animation<Offset> _slideCard;
 
-  static final _storage = AppStorage.instance;
+  AuthRepository get _auth => widget.authRepository ?? AuthRepository.instance;
 
   @override
   void initState() {
     super.initState();
-    _animCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 900));
-    _fade = CurvedAnimation(parent: _animCtrl, curve: Curves.easeOut).drive(Tween(begin: 0.0, end: 1.0));
-    _slideCard = CurvedAnimation(parent: _animCtrl, curve: const Interval(0.2, 1.0, curve: Curves.easeOutCubic))
+    _animCtrl = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 900));
+    _fade = CurvedAnimation(parent: _animCtrl, curve: Curves.easeOut)
+        .drive(Tween(begin: 0.0, end: 1.0));
+    _slideCard = CurvedAnimation(
+            parent: _animCtrl,
+            curve: const Interval(0.2, 1.0, curve: Curves.easeOutCubic))
         .drive(Tween<Offset>(begin: const Offset(0, 0.15), end: Offset.zero));
     _animCtrl.forward();
-    _loadSavedCredentials(); // ← auto-fill saved phone + password
+    _loadSavedPhone();
   }
 
-  // ── Load saved credentials ──────────────────────────────────────
-  Future<void> _loadSavedCredentials() async {
-    try {
-      final savedPhone    = await _storage.read(key: 'saved_phone');
-      final savedPassword = await _storage.read(key: 'saved_password');
-      final savedRemember = await _storage.read(key: 'saved_remember');
-      final remember = savedRemember != 'false'; // default true
-
-      if (savedPhone != null && savedPassword != null && remember) {
-        if (!mounted) return;
-        setState(() {
-          _userCtrl.text = savedPhone;
-          _passCtrl.text = savedPassword;
-          _remember = true;
-        });
-      } else {
-        if (!mounted) return;
-        setState(() => _remember = remember);
+  Future<void> _loadSavedPhone() async {
+    final saved = await _auth.loadSavedPhone();
+    if (!mounted) return;
+    setState(() {
+      if (saved.phone != null && saved.phone!.isNotEmpty) {
+        _userCtrl.text = saved.phone!;
       }
-    } catch (e) {
-      if (kDebugMode) debugPrint('Load credentials error: $e');
-    }
+      _remember = saved.remember;
+    });
   }
 
   @override
-  void dispose() { _animCtrl.dispose(); _userCtrl.dispose(); _passCtrl.dispose(); super.dispose(); }
+  void dispose() {
+    _animCtrl.dispose();
+    _userCtrl.dispose();
+    _passCtrl.dispose();
+    super.dispose();
+  }
 
   Future<void> _login() async {
+    if (_loading) return;
     if (!_formKey.currentState!.validate()) return;
     setState(() => _loading = true);
 
     try {
-      final baseUrl = AppConfig.baseUrl;
-      final res = await http.post(
-        Uri.parse('$baseUrl/api/v1/auth/driver/login'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'phone': _userCtrl.text.trim(),
-          'password': _passCtrl.text,
-        }),
-      ).timeout(const Duration(seconds: 10));
+      final result = await _auth.login(
+        phone: _userCtrl.text.trim(),
+        password: _passCtrl.text,
+        rememberPhone: _remember,
+      );
 
-      if (res.statusCode == 200) {
-        final data = jsonDecode(res.body)['data'];
-        
-        await _storage.write(key: 'access_token', value: data['access_token']);
-        await _storage.write(key: 'refresh_token', value: data['refresh_token'] ?? '');
-
-        // ── Save or clear credentials based on checkbox ─────────
-        if (_remember) {
-          await _storage.write(key: 'saved_phone',    value: _userCtrl.text.trim());
-          await _storage.write(key: 'saved_password', value: _passCtrl.text);
-          await _storage.write(key: 'saved_remember', value: 'true');
-        } else {
-          await _storage.delete(key: 'saved_phone');
-          await _storage.delete(key: 'saved_password');
-          await _storage.write(key: 'saved_remember', value: 'false');
-        }
-        
-        // Update store
-        final user = data['user'];
-        DriverStore.instance.setDriverInfo(
-          id: user['id'],
-          name: user['name'] ?? 'Driver',
-          phone: user['phone'],
-        );
-
-        // Request GPS permission immediately on first login
+      if (!mounted) return;
+      if (result.success && result.profile != null) {
         await DriverSocketService.instance.requestLocationPermission();
-
-        // ── CRITICAL: Connect socket IMMEDIATELY after login ──
-        await DriverSocketService.instance.connectDashboard(user['id'].toString());
+        await DriverSocketService.instance.connectDashboard(result.profile!.id);
 
         if (!mounted) return;
         Navigator.of(context).pushReplacement(PageRouteBuilder(
           pageBuilder: (_, __, ___) => const MainShell(),
-          transitionsBuilder: (_, a, __, c) => FadeTransition(opacity: a, child: c),
+          transitionsBuilder: (_, a, __, c) =>
+              FadeTransition(opacity: a, child: c),
           transitionDuration: const Duration(milliseconds: 500),
         ));
       } else {
-        final err = jsonDecode(res.body)['message'] ?? 'Erreur de connexion';
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err), backgroundColor: Colors.red));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(result.errorMessage ?? 'Erreur de connexion'),
+          backgroundColor: Colors.red.shade700,
+          duration: const Duration(seconds: 5),
+          behavior: SnackBarBehavior.floating,
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        ));
       }
-    } catch (e) {
-      if (!mounted) return;
-      final msg = e.toString();
-      String userMsg;
-      if (msg.contains('Failed host lookup') || msg.contains('No address associated') || msg.contains('SocketException')) {
-        userMsg = '📵 Pas de connexion internet. Activez le WiFi ou les données mobiles.';
-      } else if (msg.contains('TimeoutException') || msg.contains('timed out')) {
-        userMsg = '⏱ Le serveur met trop de temps à répondre. Réessayez.';
-      } else if (msg.contains('Connection refused') || msg.contains('Connection reset')) {
-        userMsg = '🔴 Serveur indisponible. Réessayez dans quelques instants.';
-      } else {
-        userMsg = 'Erreur de réseau. Vérifiez votre connexion internet.';
-      }
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(userMsg),
-        backgroundColor: Colors.red.shade700,
-        duration: const Duration(seconds: 5),
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      ));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -221,13 +173,16 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                                 _buildLabel('Téléphone'),
                                 const SizedBox(height: 8),
                                 TextFormField(
-                                  controller: _userCtrl, textInputAction: TextInputAction.next,
+                                  controller: _userCtrl,
+                                  keyboardType: TextInputType.phone,
+                                  autofillHints: const [AutofillHints.telephoneNumber],
+                                  textInputAction: TextInputAction.next,
                                   style: GoogleFonts.inter(fontWeight: FontWeight.w500, color: AppColors.text),
-                                  decoration: InputDecoration(
+                                  decoration: const InputDecoration(
                                     hintText: '+212600000000',
-                                    prefixIcon: const Icon(Icons.phone_outlined, color: AppColors.primary, size: 22),
+                                    prefixIcon: Icon(Icons.phone_outlined, color: AppColors.primary, size: 22),
                                   ),
-                                  validator: (v) => v == null || v.trim().isEmpty ? 'Requis' : null,
+                                  validator: (v) => v == null || v.trim().isEmpty ? 'Téléphone requis' : null,
                                 ),
                                 const SizedBox(height: 18),
 
@@ -235,18 +190,24 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                                 _buildLabel('Mot de passe'),
                                 const SizedBox(height: 8),
                                 TextFormField(
-                                  controller: _passCtrl, obscureText: _obscure, textInputAction: TextInputAction.done,
-                                  onFieldSubmitted: (_) => _login(),
+                                  controller: _passCtrl,
+                                  obscureText: _obscure,
+                                  autofillHints: const [AutofillHints.password],
+                                  textInputAction: TextInputAction.done,
+                                  onFieldSubmitted: (_) {
+                                    if (!_loading) _login();
+                                  },
                                   style: GoogleFonts.inter(fontWeight: FontWeight.w500, color: AppColors.text),
                                   decoration: InputDecoration(
                                     hintText: '••••••••',
                                     prefixIcon: const Icon(Icons.lock_outline_rounded, color: AppColors.primary, size: 22),
                                     suffixIcon: IconButton(
+                                      tooltip: _obscure ? 'Afficher' : 'Masquer',
                                       icon: Icon(_obscure ? Icons.visibility_off_rounded : Icons.visibility_rounded, color: AppColors.textHint, size: 20),
                                       onPressed: () => setState(() => _obscure = !_obscure),
                                     ),
                                   ),
-                                  validator: (v) => v == null || v.trim().isEmpty ? 'Requis' : null,
+                                  validator: (v) => v == null || v.trim().isEmpty ? 'Mot de passe requis' : null,
                                 ),
                                 const SizedBox(height: 14),
 
@@ -316,7 +277,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                                       border: Border.all(color: AppColors.success.withOpacity(0.2)),
                                     ),
                                     child: Row(mainAxisSize: MainAxisSize.min, children: [
-                                      Container(width: 8, height: 8, decoration: BoxDecoration(color: AppColors.success, shape: BoxShape.circle,
+                                      Container(width: 8, height: 8, decoration: const BoxDecoration(color: AppColors.success, shape: BoxShape.circle,
                                         boxShadow: [BoxShadow(color: AppColors.success, blurRadius: 6)])),
                                       const SizedBox(width: 8),
                                       Text('Compte actif · Prêt à conduire', style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.success)),
