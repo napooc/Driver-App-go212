@@ -129,8 +129,10 @@ Future<bool> _sendLocationWithRefresh(String initialToken) async {
     }
 
     final pos = await Geolocator.getCurrentPosition(
-      desiredAccuracy: LocationAccuracy.high,
-      timeLimit: const Duration(seconds: 8),
+      locationSettings: const LocationSettings(
+        accuracy: LocationAccuracy.high,
+        timeLimit: Duration(seconds: 8),
+      ),
     );
 
     Future<http.Response> postFix(String token) => http
@@ -276,7 +278,7 @@ void callbackDispatcher() {
       const androidSettings = AndroidInitializationSettings('ic_notification');
       final plugin = FlutterLocalNotificationsPlugin();
       await plugin.initialize(
-        const InitializationSettings(android: androidSettings),
+        settings: const InitializationSettings(android: androidSettings),
       );
 
       final shownRaw =
@@ -333,10 +335,10 @@ void callbackDispatcher() {
           _copyOfferTimeKeys(raw, payloadMap);
 
           await plugin.show(
-            dedupKey.hashCode,
-            'GO212 — Nouvelle commande $price DH',
-            'Pack $pack · $veh · Ouvrez l\'app pour confirmer',
-            const NotificationDetails(
+            id: dedupKey.hashCode,
+            title: 'GO212 — Nouvelle commande $price DH',
+            body: 'Pack $pack · $veh · Ouvrez l\'app pour confirmer',
+            notificationDetails: const NotificationDetails(
               android: AndroidNotificationDetails(
                 'go212_bookings',
                 'Commandes GO212',
@@ -413,10 +415,10 @@ void callbackDispatcher() {
           _copyOfferTimeKeys(raw, payloadMap);
 
           await plugin.show(
-            dedupKey.hashCode,
-            '🛵 GO212 GoEat — $total DH',
-            '$restName → $delivAddr',
-            const NotificationDetails(
+            id: dedupKey.hashCode,
+            title: '🛵 GO212 GoEat — $total DH',
+            body: '$restName → $delivAddr',
+            notificationDetails: const NotificationDetails(
               android: AndroidNotificationDetails(
                 'driver_missions',
                 'Livraisons GoEat',
@@ -528,7 +530,7 @@ class BackgroundLocationService {
         _kPeriodicWorkTaskName,
         frequency: const Duration(minutes: 15),
         constraints: Constraints(networkType: NetworkType.connected),
-        existingWorkPolicy: ExistingWorkPolicy.replace,
+        existingWorkPolicy: ExistingPeriodicWorkPolicy.update,
       );
       _started = true;
     }

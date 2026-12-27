@@ -68,7 +68,9 @@ Future<void> _firebaseBackgroundHandler(RemoteMessage message) async {
 
   final plugin = FlutterLocalNotificationsPlugin();
   const androidInit = AndroidInitializationSettings('ic_notification');
-  await plugin.initialize(const InitializationSettings(android: androidInit));
+  await plugin.initialize(
+    settings: const InitializationSettings(android: androidInit),
+  );
 
   final taggedPayload = <String, dynamic>{
     ...message.data,
@@ -76,10 +78,10 @@ Future<void> _firebaseBackgroundHandler(RemoteMessage message) async {
   };
 
   await plugin.show(
-    DateTime.now().millisecondsSinceEpoch % 2147483647,
-    title,
-    body,
-    const NotificationDetails(
+    id: DateTime.now().millisecondsSinceEpoch % 2147483647,
+    title: title,
+    body: body,
+    notificationDetails: const NotificationDetails(
       android: AndroidNotificationDetails(
         'go212_bookings',
         'Commandes GO212',
@@ -106,7 +108,7 @@ Future<void> _initNotifications() async {
   const initSettings = InitializationSettings(android: androidSettings);
 
   await _notifPlugin.initialize(
-    initSettings,
+    settings: initSettings,
     onDidReceiveNotificationResponse: (details) {
       final payload = details.payload;
       if (payload == null) return;
@@ -159,10 +161,10 @@ Future<void> _showBookingNotification(Map<String, dynamic> data) async {
   );
 
   await _notifPlugin.show(
-    data['bookingId'].hashCode,
-    'GO212 — Nouvelle commande $price DH',
-    'Pack $pack · $veh · Confirmer maintenant',
-    const NotificationDetails(android: androidDetails),
+    id: data['bookingId'].hashCode,
+    title: 'GO212 — Nouvelle commande $price DH',
+    body: 'Pack $pack · $veh · Confirmer maintenant',
+    notificationDetails: const NotificationDetails(android: androidDetails),
     payload: jsonEncode(data),
   );
 }
@@ -188,10 +190,10 @@ Future<void> _showGoEatNotification(Map<String, dynamic> data) async {
   );
 
   await _notifPlugin.show(
-    data['orderId'].hashCode,
-    '🛵 GO212 GoEat — $total DH',
-    '$restName → $delivAddr',
-    const NotificationDetails(android: androidDetails),
+    id: data['orderId'].hashCode,
+    title: '🛵 GO212 GoEat — $total DH',
+    body: '$restName → $delivAddr',
+    notificationDetails: const NotificationDetails(android: androidDetails),
     payload: jsonEncode({'type': 'goeat', ...data}),
   );
 }

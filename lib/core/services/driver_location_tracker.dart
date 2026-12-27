@@ -40,8 +40,10 @@ class DriverLocationTracker extends ChangeNotifier {
     Duration? timeLimit,
   }) =>
       Geolocator.getCurrentPosition(
-        desiredAccuracy: desiredAccuracy,
-        timeLimit: timeLimit,
+        locationSettings: LocationSettings(
+          accuracy: desiredAccuracy,
+          timeLimit: timeLimit,
+        ),
       );
 
   static Stream<Position> _defaultPositionStream(LocationSettings settings) =>

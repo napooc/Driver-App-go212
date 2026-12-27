@@ -205,8 +205,7 @@ class _MapWidgetState extends State<MapWidget> {
     img.dispose();
     picture.dispose();
     tp.dispose();
-    // ignore: deprecated_member_use
-    return BitmapDescriptor.fromBytes(bytes!.buffer.asUint8List());
+    return BitmapDescriptor.bytes(bytes!.buffer.asUint8List());
   }
 
   Future<void> _loadCustomMarkers() async {
@@ -291,7 +290,7 @@ class _MapWidgetState extends State<MapWidget> {
         position: widget.driverPosition!,
         icon: _driverIcon ?? BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueGreen),
         anchor: const Offset(0.5, 0.5),
-        zIndex: 2,
+        zIndexInt: 2,
         consumeTapEvents: false,
       ));
     }
@@ -302,7 +301,7 @@ class _MapWidgetState extends State<MapWidget> {
         icon: _destIcon ?? BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueRed),
         anchor: const Offset(0.5, 0.5),
         infoWindow: const InfoWindow(title: 'Client'),
-        zIndex: 1,
+        zIndexInt: 1,
       ));
     }
 
