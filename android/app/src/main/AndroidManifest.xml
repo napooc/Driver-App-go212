@@ -72,6 +72,14 @@
             android:exported="false"
             tools:replace="android:exported" />
 
+        <!-- Disable flutter_background_service BootReceiver so MY_PACKAGE_REPLACED / BOOT_COMPLETED
+             never cold-start a stale or unauthorized foreground service before auth/duty check. -->
+        <receiver
+            android:name="id.flutter.flutter_background_service.BootReceiver"
+            android:enabled="false"
+            android:exported="false"
+            tools:replace="android:enabled,android:exported" />
+
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

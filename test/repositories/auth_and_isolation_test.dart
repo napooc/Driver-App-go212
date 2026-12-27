@@ -5,7 +5,10 @@ import 'package:driver_app/core/data/models.dart';
 import 'package:driver_app/core/network/driver_api_client.dart';
 import 'package:driver_app/core/repositories/auth_repository.dart';
 import 'package:driver_app/core/services/app_storage.dart';
+import 'package:driver_app/core/services/background_location_service.dart'
+    hide callbackDispatcher;
 import 'package:driver_app/core/state/mission_offer_coordinator.dart';
+import 'package:driver_app/main.dart' as main_entry;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -230,5 +233,15 @@ void main() {
     expect(map['encryptedSharedPreferences'], 'false');
     expect(map['keyCipherAlgorithm'], 'RSA_ECB_OAEPwithSHA_256andMGF1Padding');
     expect(map['storageCipherAlgorithm'], 'AES_GCM_NoPadding');
+  });
+
+  test('legacy pre-D1 upgrade compatibility shims and task cleanup stay wired',
+      () {
+    expect(
+      kLegacyPeriodicWorkUniqueNames,
+      containsAll(['go212-booking-check', 'go212_driver_location']),
+    );
+    expect(main_entry.onStart, isA<Function>());
+    expect(main_entry.callbackDispatcher, isA<Function>());
   });
 }

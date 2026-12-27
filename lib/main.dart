@@ -6,7 +6,12 @@ import 'package:driver_app/core/network/driver_api_client.dart';
 import 'package:driver_app/core/repositories/auth_repository.dart';
 import 'package:driver_app/core/repositories/mission_repository.dart';
 import 'package:driver_app/core/services/app_storage.dart';
-import 'package:driver_app/core/services/background_location_service.dart';
+import 'package:driver_app/core/services/background_location_service.dart'
+    hide callbackDispatcher;
+import 'package:driver_app/core/services/background_location_service.dart'
+    as bg_service show callbackDispatcher;
+import 'package:flutter_background_service/flutter_background_service.dart'
+    show ServiceInstance;
 import 'package:driver_app/core/services/driver_location_tracker.dart';
 import 'package:driver_app/core/services/driver_socket_service.dart';
 import 'package:driver_app/core/state/mission_offer_coordinator.dart';
@@ -99,6 +104,23 @@ Future<void> _firebaseBackgroundHandler(RemoteMessage message) async {
     payload: jsonEncode(taggedPayload),
   );
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// LEGACY PRE-D1 IN-PLACE UPGRADE COMPATIBILITY SHIMS
+// ─────────────────────────────────────────────────────────────────────────────
+/// Ensures any leftover pre-D1 `WatchdogReceiver` `RESPAWN` alarm pointing at
+/// `lib/main.dart::onStart` terminates immediately instead of throwing
+/// `NoSuchMethodError` or leaving a zombie `go212_foreground` FGS running.
+@pragma('vm:entry-point')
+void onStart(ServiceInstance service) {
+  service.on('stopService').listen((_) => service.stopSelf());
+  service.stopSelf();
+}
+
+/// Delegates any queued pre-D1 `'go212-booking-check'` WorkManager job to the
+/// current auth-guarded dispatcher so it exits cleanly instead of failing.
+@pragma('vm:entry-point')
+void callbackDispatcher() => bg_service.callbackDispatcher();
 
 // ─────────────────────────────────────────────────────────────────────────────
 // FOREGROUND NOTIFICATIONS

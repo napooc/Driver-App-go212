@@ -30,6 +30,12 @@ import 'package:workmanager/workmanager.dart';
 
 const String _kPeriodicWorkUniqueName = 'go212-driver-bg-sync';
 const String _kPeriodicWorkTaskName = 'driverBgSync';
+
+/// Legacy pre-D1 WorkManager unique task names cancelled during upgrade initialization.
+const List<String> kLegacyPeriodicWorkUniqueNames = [
+  'go212-booking-check',
+  'go212_driver_location',
+];
 const String _kNotifChannelId = 'go212_tracking';
 const String _kNotifChannelName = 'GO212 — Suivi actif';
 const int _kNotifId = 888;
@@ -472,6 +478,11 @@ class BackgroundLocationService {
   /// Does NOT start tracking or register periodic jobs until authorized on-duty.
   static Future<void> initialize() async {
     await Workmanager().initialize(callbackDispatcher);
+    for (final legacyName in kLegacyPeriodicWorkUniqueNames) {
+      try {
+        await Workmanager().cancelByUniqueName(legacyName);
+      } catch (_) {}
+    }
 
     final plugin = FlutterLocalNotificationsPlugin();
     await _ensureTrackingChannel(plugin);
@@ -495,6 +506,13 @@ class BackgroundLocationService {
         onBackground: _onIosBackground,
       ),
     );
+
+    if (await service.isRunning()) {
+      final auth = await _readActiveDriverAuth();
+      if (auth == null) {
+        service.invoke('stopService');
+      }
+    }
   }
 
   /// Starts location FGS & periodic WorkManager ONLY when authenticated,
