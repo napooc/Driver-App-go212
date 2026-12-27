@@ -32,7 +32,12 @@ class DriverSocketService {
   bool _inForeground = true;
   DriverGpsAvailability _gpsAvailability = DriverGpsAvailability.unavailable;
   String? _driverId;
+  String? _presenceSessionId;
   String? _activeBookingId;
+
+  void setPresenceSessionId(String? sessionId) {
+    _presenceSessionId = sessionId;
+  }
 
   MissionOfferCoordinator get _offers => MissionOfferCoordinator.instance;
 
@@ -58,7 +63,7 @@ class DriverSocketService {
 
   void _startHeartbeat() {
     _heartbeatTimer?.cancel();
-    _heartbeatTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+    _heartbeatTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       if (!_inForeground || !DriverStore.instance.isOnline || !_connected) return;
       emitHeartbeat();
     });
@@ -84,6 +89,8 @@ class DriverSocketService {
         'dutyStatus': 'on_duty',
         'gpsStatus': _gpsAvailability.wireValue,
         'lifecycle': _inForeground ? 'foreground' : 'background',
+        if (_presenceSessionId != null && _presenceSessionId!.isNotEmpty)
+          'presenceSessionId': _presenceSessionId,
       },
       ack: (dynamic response) {
         if (response is Map) {
@@ -92,6 +99,11 @@ class DriverSocketService {
           onHeartbeatResult?.call(
             ok: ok,
             unauthorized: code == 'FORBIDDEN' || code == 'UNAUTHORIZED',
+            revoked: code == 'SESSION_REVOKED' || code == 'SESSION_MISMATCH',
+            presenceSessionId: response['presenceSessionId']?.toString(),
+            unstableAt: DateTime.tryParse(response['unstableAt']?.toString() ?? ''),
+            leaseExpiresAt:
+                DateTime.tryParse(response['leaseExpiresAt']?.toString() ?? ''),
           );
         }
       },
@@ -99,14 +111,16 @@ class DriverSocketService {
   }
 
   /// Best-effort immediate offline notification (socket + HTTP) for explicit
-  /// off-duty or logout. Never hangs when disconnected or in airplane mode.
+  /// off-duty, logout, or app closure. Never hangs when disconnected.
   Future<void> notifyExplicitOffline({required String reason}) async {
     final driverId = _driverId ?? DriverStore.instance.driverId;
+    final sid = _presenceSessionId;
     if (_socket != null && _connected && driverId != null && driverId.isNotEmpty) {
       try {
         _socket!.emit('driver_offline', {
           'driverId': driverId,
           'reason': reason,
+          if (sid != null && sid.isNotEmpty) 'presenceSessionId': sid,
         });
       } catch (_) {}
     }
@@ -116,7 +130,10 @@ class DriverSocketService {
       if (token == null || token.isEmpty) return;
       await DriverApiClient.instance.post(
         '/api/v1/drivers/presence/offline',
-        body: {'reason': reason},
+        body: {
+          'reason': reason,
+          if (sid != null && sid.isNotEmpty) 'presenceSessionId': sid,
+        },
         timeout: const Duration(seconds: 3),
       );
     } catch (_) {}
@@ -130,7 +147,14 @@ class DriverSocketService {
   // Per-screen optional callbacks
   void Function(String error)? onError;
   void Function(bool connected)? onSocketStateChanged;
-  void Function({required bool ok, bool unauthorized})? onHeartbeatResult;
+  void Function({
+    required bool ok,
+    bool unauthorized,
+    bool revoked,
+    String? presenceSessionId,
+    DateTime? unstableAt,
+    DateTime? leaseExpiresAt,
+  })? onHeartbeatResult;
   void Function(double lat, double lng)? onClientLocation;
   void Function(String bookingId, String status)? onBookingStatusUpdate;
   void Function(Map<String, dynamic> data)? onGoEatOrderAccepted;
@@ -483,6 +507,8 @@ class DriverSocketService {
       'heading': heading,
       'speed': speed,
       'timestamp': timestamp.toUtc().toIso8601String(),
+      if (_presenceSessionId != null && _presenceSessionId!.isNotEmpty)
+        'presenceSessionId': _presenceSessionId,
     });
   }
 

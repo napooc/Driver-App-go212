@@ -81,6 +81,21 @@
             android:exported="false"
             tools:replace="android:enabled,android:exported" />
 
+        <!-- Disable flutter_background_service WatchdogReceiver so removing the app from recent apps
+             NEVER schedules an automatic service respawn alarm behind the user's back. -->
+        <receiver
+            android:name="id.flutter.flutter_background_service.WatchdogReceiver"
+            android:enabled="false"
+            android:exported="false"
+            tools:replace="android:enabled,android:exported" />
+
+        <!-- Dedicated task-removal shutdown watcher: runs ONLY on deliberate swipe from recents
+             (does NOT fire on screen lock or Home-button minimize). -->
+        <service
+            android:name=".TaskShutdownService"
+            android:exported="false"
+            android:stopWithTask="false" />
+
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

@@ -686,6 +686,7 @@ class _DashboardScreenState extends State<DashboardScreen>
           else if (showOfflineCard)
             _OfflineConnectionCard(
               activeMissions: active,
+              statusMessage: avail.statusMessage,
               canEndShift: avail.shiftState == DriverShiftState.onShift &&
                   active.isEmpty,
               onRetry: _handleRetryConnection,
@@ -957,6 +958,7 @@ class _EmptyRadar extends StatelessWidget {
 class _OfflineConnectionCard extends StatelessWidget {
   const _OfflineConnectionCard({
     required this.activeMissions,
+    this.statusMessage,
     required this.canEndShift,
     required this.onRetry,
     required this.onEndShift,
@@ -964,6 +966,7 @@ class _OfflineConnectionCard extends StatelessWidget {
   });
 
   final List<Mission> activeMissions;
+  final String? statusMessage;
   final bool canEndShift;
   final VoidCallback onRetry;
   final VoidCallback onEndShift;
@@ -1009,7 +1012,8 @@ class _OfflineConnectionCard extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             Text(
-              'Vérifiez votre connexion Internet pour recevoir de nouvelles missions.',
+              statusMessage ??
+                  'Vérifiez votre connexion Internet pour recevoir de nouvelles missions.',
               textAlign: TextAlign.center,
               style: GoogleFonts.inter(
                 fontSize: 13,

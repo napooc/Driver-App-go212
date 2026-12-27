@@ -150,7 +150,12 @@ void main() {
         readSnapshot: () async => NetworkSnapshot.wifiUsable,
         updates: const Stream.empty(),
       ),
-      probeBackend: ({required onShift}) async => BackendProbeResult.confirmed,
+      probeBackend: ({
+        required onShift,
+        required forceNewSession,
+        presenceSessionId,
+      }) async =>
+          const BackendLeaseResult.confirmed(),
       connectSocket: (id) async => events.add('connect:$id'),
       notifyOffline: ({required reason}) async {
         events.add('notifyOffline:$reason');
@@ -212,6 +217,7 @@ void main() {
       stopBackgroundWork: () async => callLog.add('stopBg'),
       stopLocationTracking: () async => callLog.add('stopGps'),
       disconnectSocket: () => callLog.add('disconnect'),
+      onAvailabilityLogout: () => callLog.add('availabilityLogout'),
     );
 
     await repo.logout();

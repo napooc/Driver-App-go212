@@ -30,7 +30,6 @@ import 'package:http/http.dart' as http;
 import 'package:workmanager/workmanager.dart';
 
 const String _kPeriodicWorkUniqueName = 'go212-driver-bg-sync';
-const String _kPeriodicWorkTaskName = 'driverBgSync';
 
 /// Legacy pre-D1 WorkManager unique task names cancelled during upgrade initialization.
 const List<String> kLegacyPeriodicWorkUniqueNames = [
@@ -67,9 +66,12 @@ void _copyOfferTimeKeys(Map source, Map<String, dynamic> target) {
   }
 }
 
-Future<({String token, String driverId})?> _readActiveDriverAuth() async {
+Future<({String token, String driverId, String sessionId})?> _readActiveDriverAuth() async {
   final duty = await AppStorage.instance.read(key: AppStorage.keyDutyOnline);
   if (duty != 'true') return null;
+
+  final sid = await AppStorage.instance.read(key: AppStorage.keyPresenceSessionId);
+  if (sid == null || sid.isEmpty) return null;
 
   final token = await AppStorage.getToken();
   if (token == null || token.isEmpty) return null;
@@ -78,7 +80,7 @@ Future<({String token, String driverId})?> _readActiveDriverAuth() async {
   if (claims == null || claims.subject.isEmpty || claims.role != 'driver') {
     return null;
   }
-  return (token: token, driverId: claims.subject);
+  return (token: token, driverId: claims.subject, sessionId: sid);
 }
 
 Future<({String? token, bool unauthorized})> _refreshAccessTokenInIsolate() async {
@@ -131,7 +133,7 @@ Future<bool> _sendPresenceHeartbeatWithRefresh(
   required String gpsStatus,
   required String source,
 }) async {
-  Future<http.Response> postBeat(String token) => http
+  Future<http.Response> postBeat(String token, String sessionId) => http
       .post(
         Uri.parse('${AppConfig.baseUrl}/api/v1/drivers/presence/heartbeat'),
         headers: {
@@ -142,20 +144,27 @@ Future<bool> _sendPresenceHeartbeatWithRefresh(
           'gpsStatus': gpsStatus,
           'dutyStatus': 'on_duty',
           'source': source,
+          'presenceSessionId': sessionId,
         }),
       )
-      .timeout(const Duration(seconds: 6));
+      .timeout(const Duration(seconds: 4));
 
   try {
     final recheck = await _readActiveDriverAuth();
     if (recheck == null) return true;
-    var res = await postBeat(initialToken);
+    var res = await postBeat(initialToken, recheck.sessionId);
+    if (res.statusCode == 409 || res.statusCode == 404) return true;
     if (res.statusCode == 401) {
       final refreshed = await _refreshAccessTokenInIsolate();
       if (refreshed.unauthorized) return true;
       if (refreshed.token != null && refreshed.token!.isNotEmpty) {
-        res = await postBeat(refreshed.token!);
-        if (res.statusCode == 401 || res.statusCode == 403) return true;
+        res = await postBeat(refreshed.token!, recheck.sessionId);
+        if (res.statusCode == 401 ||
+            res.statusCode == 403 ||
+            res.statusCode == 409 ||
+            res.statusCode == 404) {
+          return true;
+        }
       }
     }
     return false;
@@ -239,17 +248,23 @@ Future<bool> _sendLocationWithRefresh(String initialToken) async {
             'heading': pos.heading,
             'speed': pos.speed,
             'recordedAt': pos.timestamp.toUtc().toIso8601String(),
+            'presenceSessionId': postAuth.sessionId,
           }),
         )
-        .timeout(const Duration(seconds: 6));
+        .timeout(const Duration(seconds: 4));
 
     var res = await postFix(postAuth.token);
+    if (res.statusCode == 409) return true;
     if (res.statusCode == 401) {
       final refreshed = await _refreshAccessTokenInIsolate();
       if (refreshed.unauthorized) return true;
       if (refreshed.token != null && refreshed.token!.isNotEmpty) {
         res = await postFix(refreshed.token!);
-        if (res.statusCode == 401 || res.statusCode == 403) return true;
+        if (res.statusCode == 401 ||
+            res.statusCode == 403 ||
+            res.statusCode == 409) {
+          return true;
+        }
       }
     }
     return false;
@@ -334,7 +349,7 @@ void backgroundServiceEntryPoint(ServiceInstance service) {
     });
   }
 
-  timer = Timer.periodic(const Duration(seconds: 10), (_) async {
+  timer = Timer.periodic(const Duration(seconds: 5), (_) async {
     if (stopped) return;
     final auth = await _readActiveDriverAuth();
     if (auth == null) {
@@ -627,14 +642,12 @@ class BackgroundLocationService {
     }
     service.invoke('appLifecycle', {'foreground': appInForeground});
 
+    // Phase D1.6.2: Never schedule periodic WorkManager tasks that could
+    // silently reactivate presence when Wi-Fi returns after closing the app.
     if (!_started) {
-      await Workmanager().registerPeriodicTask(
-        _kPeriodicWorkUniqueName,
-        _kPeriodicWorkTaskName,
-        frequency: const Duration(minutes: 15),
-        constraints: Constraints(networkType: NetworkType.connected),
-        existingWorkPolicy: ExistingPeriodicWorkPolicy.update,
-      );
+      try {
+        await Workmanager().cancelByUniqueName(_kPeriodicWorkUniqueName);
+      } catch (_) {}
       _started = true;
     }
     return true;

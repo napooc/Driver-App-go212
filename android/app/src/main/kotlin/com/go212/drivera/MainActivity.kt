@@ -1,9 +1,11 @@
 package com.go212.drivera
 
 import android.content.Context
+import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import io.flutter.embedding.android.FlutterActivity
@@ -17,6 +19,13 @@ class MainActivity : FlutterActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        try {
+            startService(Intent(this, TaskShutdownService::class.java))
+        } catch (_: Exception) {}
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
@@ -24,6 +33,17 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "getStatus" -> result.success(readCurrentNetworkStatus())
+                    "wasTaskRemoved" -> {
+                        val prefs = getSharedPreferences(TaskShutdownService.PREFS_NAME, Context.MODE_PRIVATE)
+                        result.success(prefs.getBoolean(TaskShutdownService.KEY_TASK_REMOVED, false))
+                    }
+                    "clearTaskRemovedFlag" -> {
+                        getSharedPreferences(TaskShutdownService.PREFS_NAME, Context.MODE_PRIVATE)
+                            .edit()
+                            .putBoolean(TaskShutdownService.KEY_TASK_REMOVED, false)
+                            .apply()
+                        result.success(true)
+                    }
                     else -> result.notImplemented()
                 }
             }

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:driver_app/core/data/driver_store.dart';
 import 'package:driver_app/core/data/models.dart';
 import 'package:driver_app/core/domain/driver_availability.dart';
@@ -12,31 +13,89 @@ import 'package:driver_app/core/services/network_monitor.dart';
 import 'package:driver_app/core/state/mission_offer_coordinator.dart';
 import 'package:flutter/foundation.dart';
 
-/// Result returned by an authenticated GO212 backend confirmation probe.
-enum BackendProbeResult {
+/// Result returned by an authenticated GO212 D1.6.2 presence lease handshake.
+enum BackendProbeStatus {
   confirmed,
+  presenceUnsupported, // HTTP 404 — NEVER treated as confirmed online!
+  revoked, // HTTP 409 SESSION_REVOKED
   unreachable,
   unauthorized,
 }
 
+class BackendLeaseResult {
+  const BackendLeaseResult({
+    required this.status,
+    this.presenceSessionId,
+    this.presenceMode,
+    this.unstableAt,
+    this.leaseExpiresAt,
+  });
+
+  const BackendLeaseResult.confirmed({
+    this.presenceSessionId = 'test-lease-sid',
+    this.presenceMode = 'confirmed_lease',
+    this.unstableAt,
+    this.leaseExpiresAt,
+  }) : status = BackendProbeStatus.confirmed;
+
+  const BackendLeaseResult.presenceUnsupported()
+      : status = BackendProbeStatus.presenceUnsupported,
+        presenceSessionId = null,
+        presenceMode = null,
+        unstableAt = null,
+        leaseExpiresAt = null;
+
+  const BackendLeaseResult.revoked()
+      : status = BackendProbeStatus.revoked,
+        presenceSessionId = null,
+        presenceMode = null,
+        unstableAt = null,
+        leaseExpiresAt = null;
+
+  const BackendLeaseResult.unreachable()
+      : status = BackendProbeStatus.unreachable,
+        presenceSessionId = null,
+        presenceMode = null,
+        unstableAt = null,
+        leaseExpiresAt = null;
+
+  const BackendLeaseResult.unauthorized()
+      : status = BackendProbeStatus.unauthorized,
+        presenceSessionId = null,
+        presenceMode = null,
+        unstableAt = null,
+        leaseExpiresAt = null;
+
+  final BackendProbeStatus status;
+  final String? presenceSessionId;
+  final String? presenceMode;
+  final DateTime? unstableAt;
+  final DateTime? leaseExpiresAt;
+}
+
 /// Centralized, UI-agnostic single source of truth for automatic driver presence.
 ///
-/// Enforces:
-/// - OS network loss immediately invalidates online state (never waits 28s).
-/// - No optimistic ONLINE transitions — authenticated backend probe required.
-/// - Single-flight verification with session-generation and connectivity-generation
-///   guards so late/stale responses or repeated taps can NEVER bypass offline checks.
-/// - Working-shift intent (`onShift` / `offShift`) strictly separated from connectivity.
-/// - Always allows ending shift / logging out locally even with zero internet.
-/// - Service-agnostic across all current and future GO212 services.
+/// Phase D1.6.2 guarantees:
+/// - Strict expiring presence lease (5s heartbeat / 10s unstable / 15s offline).
+/// - HTTP 404 from heartbeat endpoint NEVER confirms `En ligne` (`presenceUnsupported`).
+/// - Local 1s lease expiry watchdog degrades UI automatically even without OS callback.
+/// - `GET /api/v1/auth/driver/me` alone is NEVER accepted as operational availability.
+/// - Startup revalidation deduplicates duplicate calls within 3s (zero flicker).
+/// - Session-generation + connectivity-generation guards discard late responses.
+/// - Ending shift / logout / task removal clears lease and halts all tracking immediately.
 class DriverAvailabilityController extends ChangeNotifier {
   DriverAvailabilityController({
     TokenStorage? tokenStorage,
     DriverStore? driverStore,
     MissionOfferCoordinator? offerCoordinator,
     NetworkMonitor? networkMonitor,
-    Future<BackendProbeResult> Function({required bool onShift})? probeBackend,
+    Future<BackendLeaseResult> Function({
+      required bool onShift,
+      required bool forceNewSession,
+      String? presenceSessionId,
+    })? probeBackend,
     Future<void> Function(String driverId)? connectSocket,
+    void Function(String? sessionId)? setSocketSessionId,
     Future<void> Function({required String reason})? notifyOffline,
     void Function()? disconnectSocket,
     Future<void> Function()? startForegroundGps,
@@ -51,6 +110,8 @@ class DriverAvailabilityController extends ChangeNotifier {
         _probeOverride = probeBackend,
         _connectSocket =
             connectSocket ?? DriverSocketService.instance.connectDashboard,
+        _setSocketSessionId = setSocketSessionId ??
+            DriverSocketService.instance.setPresenceSessionId,
         _notifyOffline =
             notifyOffline ?? DriverSocketService.instance.notifyExplicitOffline,
         _disconnectSocket =
@@ -72,9 +133,13 @@ class DriverAvailabilityController extends ChangeNotifier {
   final DriverStore _store;
   final MissionOfferCoordinator _offers;
   final NetworkMonitor _network;
-  final Future<BackendProbeResult> Function({required bool onShift})?
-      _probeOverride;
+  final Future<BackendLeaseResult> Function({
+    required bool onShift,
+    required bool forceNewSession,
+    String? presenceSessionId,
+  })? _probeOverride;
   final Future<void> Function(String driverId) _connectSocket;
+  final void Function(String? sessionId) _setSocketSessionId;
   final Future<void> Function({required String reason}) _notifyOffline;
   final void Function() _disconnectSocket;
   final Future<void> Function() _startForegroundGps;
@@ -86,6 +151,7 @@ class DriverAvailabilityController extends ChangeNotifier {
   DriverAvailabilityState _state = DriverAvailabilityState.initial();
   NetworkSnapshot _currentNetwork = NetworkSnapshot.offline;
   StreamSubscription<NetworkSnapshot>? _networkSub;
+  Timer? _leaseWatchdog;
   VoidCallback? _storeListener;
   bool _initialized = false;
 
@@ -123,7 +189,7 @@ class DriverAvailabilityController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Starts real-time OS network monitoring and mission-state mirroring once.
+  /// Starts real-time OS network monitoring + 1s local lease expiry watchdog.
   Future<void> initialize() async {
     if (_initialized) return;
     _initialized = true;
@@ -148,10 +214,59 @@ class DriverAvailabilityController extends ChangeNotifier {
 
     _networkSub?.cancel();
     _networkSub = _network.watch().listen(_onNetworkSnapshot);
+
+    _leaseWatchdog?.cancel();
+    _leaseWatchdog = Timer.periodic(
+      const Duration(seconds: 1),
+      (_) => evaluateLeaseExpiry(),
+    );
+  }
+
+  /// Evaluates client-side expiry against server-issued lease timestamps.
+  /// Public for deterministic unit testing.
+  void evaluateLeaseExpiry({DateTime? nowOverride}) {
+    if (!_state.authenticated || _state.shiftState != DriverShiftState.onShift) {
+      return;
+    }
+    final leaseExp = _state.leaseExpiresAt;
+    if (leaseExp == null) return;
+    final current = (nowOverride ?? _now()).toUtc();
+    if (!current.isBefore(leaseExp.toUtc())) {
+      if (_state.serverConfirmedOnline ||
+          _state.backendState != BackendReachabilityState.unreachable) {
+        _offers.dismissActiveOffer();
+        _emitState(
+          _state.copyWith(
+            backendState: BackendReachabilityState.unreachable,
+            serverConfirmedOnline: false,
+            verifying: false,
+            statusMessage: 'Le délai de connexion a expiré. Vérification requise.',
+          ),
+          logEvent: 'client_lease_expired',
+        );
+        _disconnectSocket();
+      }
+      return;
+    }
+
+    final unstableAt = _state.unstableAt;
+    if (unstableAt != null &&
+        !current.isBefore(unstableAt.toUtc()) &&
+        _state.backendState == BackendReachabilityState.confirmed) {
+      _emitState(
+        _state.copyWith(
+          backendState: BackendReachabilityState.unstable,
+          serverConfirmedOnline: false,
+        ),
+        logEvent: 'client_lease_unstable',
+      );
+    }
   }
 
   @override
   void dispose() {
+    _leaseWatchdog?.cancel();
+    _leaseWatchdog = null;
     _networkSub?.cancel();
     _networkSub = null;
     if (_storeListener != null) {
@@ -185,7 +300,6 @@ class DriverAvailabilityController extends ChangeNotifier {
     _connectivityGeneration += 1;
 
     if (!snapshot.isUsable) {
-      // OS reports no usable internet -> IMMEDIATE offline invalidation (never wait 28s).
       unawaited(_invalidateOnlineImmediately(
         networkState: _mapNetworkState(snapshot),
         reason: snapshot.hasInterface
@@ -195,7 +309,6 @@ class DriverAvailabilityController extends ChangeNotifier {
       return;
     }
 
-    // Usable internet restored: update OS network state immediately, NEVER set online optimistically!
     if (_state.authenticated && _state.shiftState == DriverShiftState.onShift) {
       _emitState(
         _state.copyWith(
@@ -207,9 +320,8 @@ class DriverAvailabilityController extends ChangeNotifier {
         logEvent: 'network_restored_on_shift',
         detail: 'transport=${snapshot.transport}',
       );
-      unawaited(revalidate(reason: 'network_restored'));
+      unawaited(revalidate(reason: 'network_restored', forceNewSession: true));
     } else {
-      // Outside working shift (or unauthenticated): clear offline state WITHOUT going online or starting GPS!
       _emitState(
         _state.copyWith(
           networkState: DriverNetworkState.usable,
@@ -226,6 +338,8 @@ class DriverAvailabilityController extends ChangeNotifier {
   Future<void> _invalidateOnlineImmediately({
     required DriverNetworkState networkState,
     required String reason,
+    bool presenceUnsupported = false,
+    String? message,
   }) async {
     _inFlightVerification = null;
     _offers.dismissActiveOffer();
@@ -236,70 +350,126 @@ class DriverAvailabilityController extends ChangeNotifier {
         socketState: DriverSocketState.disconnected,
         serverConfirmedOnline: false,
         verifying: false,
-        statusMessage: 'Vérifiez votre connexion Internet.',
+        presenceUnsupported: presenceUnsupported,
+        statusMessage: message ?? 'Vérifiez votre connexion Internet.',
       ),
       logEvent: reason,
     );
 
-    // Halt live foreground GPS emissions and socket transport cleanly.
-    // Active mission data inside DriverStore stays intact for read-only display.
     _disconnectSocket();
     try {
       await _stopForegroundGps();
     } catch (_) {}
   }
 
-  Future<BackendProbeResult> _defaultProbeBackend({required bool onShift}) async {
+  Future<void> _clearStoredLease() async {
+    _setSocketSessionId(null);
     try {
-      final token = await _storage.getAccessToken();
-      if (token == null || token.isEmpty) {
-        return BackendProbeResult.unauthorized;
-      }
+      await _storage.delete(AppStorage.keyPresenceSessionId);
+      await _storage.delete(AppStorage.keyLeaseExpiresAt);
+    } catch (_) {}
+  }
 
-      final meRes = await DriverApiClient.instance.get(
-        '/api/v1/auth/driver/me',
-        timeout: const Duration(seconds: 5),
+  Future<void> _persistLease(BackendLeaseResult res) async {
+    final sid = res.presenceSessionId;
+    if (sid != null && sid.isNotEmpty) {
+      _setSocketSessionId(sid);
+      await _storage.write(AppStorage.keyPresenceSessionId, sid);
+    }
+    if (res.leaseExpiresAt != null) {
+      await _storage.write(
+        AppStorage.keyLeaseExpiresAt,
+        res.leaseExpiresAt!.toUtc().toIso8601String(),
       );
-      if (meRes.statusCode == 401 || meRes.statusCode == 403) {
-        return BackendProbeResult.unauthorized;
-      }
-      if (meRes.statusCode != 200) {
-        return BackendProbeResult.unreachable;
-      }
-
-      // When on shift, best-effort D1.6 presence confirmation (404 tolerated on pre-D1.6 backend).
-      if (onShift) {
-        try {
-          final beatRes = await DriverApiClient.instance.post(
-            '/api/v1/drivers/presence/heartbeat',
-            body: {
-              'dutyStatus': 'on_duty',
-              'gpsStatus': _state.gpsAvailability.wireValue,
-              'source': 'app_verify',
-            },
-            timeout: const Duration(seconds: 4),
-          );
-          if (beatRes.statusCode == 401 || beatRes.statusCode == 403) {
-            return BackendProbeResult.unauthorized;
-          }
-          if (beatRes.statusCode >= 500) {
-            return BackendProbeResult.unreachable;
-          }
-        } catch (_) {
-          // If heartbeat endpoint fails transiently with network error after /me passed,
-          // treat as unreachable so we never fabricate confirmed availability.
-          return BackendProbeResult.unreachable;
-        }
-      }
-
-      return BackendProbeResult.confirmed;
-    } catch (_) {
-      return BackendProbeResult.unreachable;
     }
   }
 
-  /// Restores authenticated identity & persisted shift intent WITHOUT ever
-  /// declaring the driver online from local storage.
+  /// Strict D1.6.2 presence lease probe.
+  ///
+  /// - When [onShift] is true: `POST /api/v1/drivers/presence/heartbeat` MUST return 200
+  ///   with a valid server-issued lease (`presenceSessionId`). HTTP 404 is REJECTED as
+  ///   `presenceUnsupported` (NEVER treated as online!).
+  /// - When [onShift] is false: checks `GET /api/v1/auth/driver/me` only (never starts shift/GPS).
+  Future<BackendLeaseResult> _defaultProbeBackend({
+    required bool onShift,
+    required bool forceNewSession,
+    String? presenceSessionId,
+  }) async {
+    try {
+      final token = await _storage.getAccessToken();
+      if (token == null || token.isEmpty) {
+        return const BackendLeaseResult.unauthorized();
+      }
+
+      if (!onShift) {
+        final meRes = await DriverApiClient.instance.get(
+          '/api/v1/auth/driver/me',
+          timeout: const Duration(seconds: 5),
+        );
+        if (meRes.statusCode == 401 || meRes.statusCode == 403) {
+          return const BackendLeaseResult.unauthorized();
+        }
+        if (meRes.statusCode != 200) {
+          return const BackendLeaseResult.unreachable();
+        }
+        return const BackendLeaseResult.confirmed(
+          presenceSessionId: null,
+          presenceMode: null,
+        );
+      }
+
+      final beatRes = await DriverApiClient.instance.post(
+        '/api/v1/drivers/presence/heartbeat',
+        body: {
+          'dutyStatus': 'on_duty',
+          'gpsStatus': _state.gpsAvailability.wireValue,
+          'source': forceNewSession ? 'app_handshake' : 'app_verify',
+          'forceNewSession': forceNewSession,
+          if (presenceSessionId != null && presenceSessionId.isNotEmpty)
+            'presenceSessionId': presenceSessionId,
+        },
+        timeout: const Duration(seconds: 4),
+      );
+
+      if (beatRes.statusCode == 404) {
+        // CRITICAL: Never accept 404 as confirmed operational presence!
+        return const BackendLeaseResult.presenceUnsupported();
+      }
+      if (beatRes.statusCode == 409) {
+        return const BackendLeaseResult.revoked();
+      }
+      if (beatRes.statusCode == 401 || beatRes.statusCode == 403) {
+        return const BackendLeaseResult.unauthorized();
+      }
+      if (beatRes.statusCode != 200) {
+        return const BackendLeaseResult.unreachable();
+      }
+
+      final decoded = jsonDecode(beatRes.body);
+      final data = decoded is Map ? decoded['data'] : null;
+      if (data is! Map) {
+        return const BackendLeaseResult.unreachable();
+      }
+      final sid = data['presenceSessionId']?.toString() ?? '';
+      if (sid.isEmpty || data['connectionStatus']?.toString() != 'online') {
+        return const BackendLeaseResult.presenceUnsupported();
+      }
+      final nowUtc = _now().toUtc();
+      return BackendLeaseResult(
+        status: BackendProbeStatus.confirmed,
+        presenceSessionId: sid,
+        presenceMode: data['presenceMode']?.toString() ?? 'confirmed_lease',
+        unstableAt: DateTime.tryParse(data['unstableAt']?.toString() ?? '') ??
+            nowUtc.add(const Duration(seconds: 10)),
+        leaseExpiresAt:
+            DateTime.tryParse(data['leaseExpiresAt']?.toString() ?? '') ??
+                nowUtc.add(const Duration(seconds: 15)),
+      );
+    } catch (_) {
+      return const BackendLeaseResult.unreachable();
+    }
+  }
+
   Future<void> restoreAuthenticatedSession({
     required String driverId,
     required bool persistedOnShift,
@@ -323,7 +493,7 @@ class DriverAvailabilityController extends ChangeNotifier {
             ? BackendReachabilityState.verifying
             : BackendReachabilityState.unreachable,
         socketState: DriverSocketState.disconnected,
-        serverConfirmedOnline: false, // NEVER restore ONLINE from cache/storage!
+        serverConfirmedOnline: false, // NEVER restore ONLINE from storage!
         gpsAvailability: _state.gpsAvailability,
         hasActiveMission:
             _store.missions.any((m) => m.status == MissionStatus.active),
@@ -334,30 +504,26 @@ class DriverAvailabilityController extends ChangeNotifier {
     );
 
     if (!persistedOnShift) {
+      await _clearStoredLease();
       await _stopForegroundGps();
       await _stopBackgroundService();
       _disconnectSocket();
       return;
     }
 
-    await revalidate(reason: 'cold_start');
+    // Reopening always requests a fresh server-issued presence lease handshake.
+    await revalidate(reason: 'cold_start', forceNewSession: true);
   }
 
-  /// Explicit working-shift activation (`Démarrer mon service`).
-  ///
-  /// Single-flight, requires usable OS internet AND authenticated server confirmation.
-  /// Never writes `keyDutyOnline = 'true'` or sets ONLINE optimistically.
   Future<bool> startShift(String driverId) async {
     if (driverId.isEmpty || !_state.authenticated) {
       _log('start_shift_rejected', detail: 'unauthenticated');
       return false;
     }
-
     if (_inFlightVerification != null) {
       _log('start_shift_coalesced_single_flight');
       return _inFlightVerification!;
     }
-
     final future = _executeStartShift(driverId);
     _inFlightVerification = future;
     try {
@@ -389,55 +555,42 @@ class DriverAvailabilityController extends ChangeNotifier {
         backendState: BackendReachabilityState.verifying,
         serverConfirmedOnline: false,
         verifying: true,
+        presenceUnsupported: false,
         statusMessage: null,
       ),
       logEvent: 'start_shift_verifying',
     );
 
     final probe = _probeOverride ?? _defaultProbeBackend;
-    final result = await probe(onShift: true);
+    final res = await probe(onShift: true, forceNewSession: true);
 
-    // Discard late/stale responses if session, connectivity, or shift changed during await!
     if (startSessionGen != _sessionGeneration ||
         startConnGen != _connectivityGeneration ||
         !_state.authenticated ||
         !_currentNetwork.isUsable) {
-      _log('start_shift_stale_response_ignored', detail: 'probe=${result.name}');
+      _log('start_shift_stale_response_ignored', detail: 'probe=${res.status.name}');
       return false;
     }
 
-    if (result != BackendProbeResult.confirmed) {
-      final backendState = result == BackendProbeResult.unauthorized
-          ? BackendReachabilityState.unauthorized
-          : BackendReachabilityState.unreachable;
-      _emitState(
-        _state.copyWith(
-          backendState: backendState,
-          serverConfirmedOnline: false,
-          verifying: false,
-          statusMessage: result == BackendProbeResult.unauthorized
-              ? 'Session expirée. Reconnectez-vous.'
-              : 'Serveur GO212 injoignable.',
-        ),
-        logEvent: 'start_shift_failed',
-        detail: 'probe=${result.name}',
-      );
+    if (res.status != BackendProbeStatus.confirmed) {
+      await _applyProbeFailure(res, logEvent: 'start_shift_failed');
       return false;
     }
 
-    // Server confirmed! Persist shift intent and activate services.
     await _storage.write(AppStorage.keyDutyOnline, 'true');
+    await _persistLease(res);
 
-    // Final generation check after storage write.
     if (startSessionGen != _sessionGeneration ||
         startConnGen != _connectivityGeneration ||
         !_state.authenticated ||
         !_currentNetwork.isUsable) {
       await _storage.write(AppStorage.keyDutyOnline, 'false');
+      await _clearStoredLease();
       _log('start_shift_aborted_after_write');
       return false;
     }
 
+    final nowUtc = _now().toUtc();
     _emitState(
       _state.copyWith(
         driverId: driverId,
@@ -446,7 +599,13 @@ class DriverAvailabilityController extends ChangeNotifier {
         backendState: BackendReachabilityState.confirmed,
         serverConfirmedOnline: true,
         verifying: false,
-        lastConfirmedAt: _now().toUtc(),
+        presenceUnsupported: false,
+        lastConfirmedAt: nowUtc,
+        presenceSessionId: res.presenceSessionId,
+        presenceMode: res.presenceMode,
+        unstableAt: res.unstableAt ?? nowUtc.add(const Duration(seconds: 10)),
+        leaseExpiresAt:
+            res.leaseExpiresAt ?? nowUtc.add(const Duration(seconds: 15)),
         statusMessage: null,
       ),
       logEvent: 'start_shift_confirmed',
@@ -458,9 +617,44 @@ class DriverAvailabilityController extends ChangeNotifier {
     return true;
   }
 
-  /// Explicit working-shift termination (`Terminer mon service`).
-  ///
-  /// Always succeeds locally even without internet (unless an active mission is running).
+  Future<void> _applyProbeFailure(
+    BackendLeaseResult res, {
+    required String logEvent,
+    String? detail,
+  }) async {
+    final isUnsupported = res.status == BackendProbeStatus.presenceUnsupported;
+    final isUnauth = res.status == BackendProbeStatus.unauthorized;
+    final isRevoked = res.status == BackendProbeStatus.revoked;
+
+    final nextBackend = isUnauth || isRevoked
+        ? BackendReachabilityState.unauthorized
+        : BackendReachabilityState.unreachable;
+    final msg = isUnsupported
+        ? 'Service de présence temps réel indisponible (mise à jour serveur requise).'
+        : isUnauth
+            ? 'Session expirée. Reconnectez-vous.'
+            : isRevoked
+                ? 'Votre session de présence a expiré. Veuillez réessayer.'
+                : 'Serveur GO212 injoignable.';
+
+    if (isRevoked || isUnauth) {
+      await _clearStoredLease();
+    }
+    _offers.dismissActiveOffer();
+    _emitState(
+      _state.copyWith(
+        backendState: nextBackend,
+        socketState: DriverSocketState.disconnected,
+        serverConfirmedOnline: false,
+        verifying: false,
+        presenceUnsupported: isUnsupported,
+        statusMessage: msg,
+      ),
+      logEvent: logEvent,
+      detail: 'probe=${res.status.name}${detail != null ? ' $detail' : ''}',
+    );
+  }
+
   Future<bool> endShift() async {
     final hasActiveMission =
         _store.missions.any((m) => m.status == MissionStatus.active);
@@ -469,7 +663,6 @@ class DriverAvailabilityController extends ChangeNotifier {
       return false;
     }
 
-    // Cancel any in-flight activation/revalidation immediately.
     _connectivityGeneration += 1;
     _inFlightVerification = null;
 
@@ -482,6 +675,9 @@ class DriverAvailabilityController extends ChangeNotifier {
         serverConfirmedOnline: false,
         socketState: DriverSocketState.disconnected,
         verifying: false,
+        presenceSessionId: null,
+        unstableAt: null,
+        leaseExpiresAt: null,
         backendState: _currentNetwork.isUsable
             ? BackendReachabilityState.unknown
             : BackendReachabilityState.unreachable,
@@ -494,18 +690,18 @@ class DriverAvailabilityController extends ChangeNotifier {
     try {
       await _notifyOffline(reason: 'off_duty');
     } catch (_) {}
+    await _clearStoredLease();
     _disconnectSocket();
     return true;
   }
 
-  /// Genuine connectivity + authenticated backend check triggered by `Réessayer`.
-  Future<bool> retryConnection() async {
-    return revalidate(reason: 'manual_retry');
-  }
+  Future<bool> retryConnection() =>
+      revalidate(reason: 'manual_retry', forceNewSession: true);
 
-  /// Revalidates availability on cold start, resume, unlock, reconnect, auth refresh,
-  /// or network restoration. Single-flight & generation-guarded.
-  Future<bool> revalidate({required String reason}) async {
+  Future<bool> revalidate({
+    required String reason,
+    bool forceNewSession = false,
+  }) async {
     if (!_state.authenticated || (_state.driverId?.isEmpty ?? true)) {
       _currentNetwork = await _network.getCurrentStatus();
       _emitState(
@@ -520,12 +716,25 @@ class DriverAvailabilityController extends ChangeNotifier {
       return false;
     }
 
+    // Deduplicate redundant startup checks within 3s of a confirmed handshake (zero flicker).
+    if (reason == 'sync_duty_startup' &&
+        _state.serverConfirmedOnline &&
+        _state.lastConfirmedAt != null &&
+        _now().toUtc().difference(_state.lastConfirmedAt!.toUtc()) <
+            const Duration(seconds: 3)) {
+      _log('revalidate_deduped_recent_confirm', detail: 'reason=$reason');
+      return true;
+    }
+
     if (_inFlightVerification != null) {
       _log('revalidate_coalesced_single_flight', detail: 'reason=$reason');
       return _inFlightVerification!;
     }
 
-    final future = _executeRevalidate(reason: reason);
+    final future = _executeRevalidate(
+      reason: reason,
+      forceNewSession: forceNewSession,
+    );
     _inFlightVerification = future;
     try {
       return await future;
@@ -536,7 +745,10 @@ class DriverAvailabilityController extends ChangeNotifier {
     }
   }
 
-  Future<bool> _executeRevalidate({required String reason}) async {
+  Future<bool> _executeRevalidate({
+    required String reason,
+    required bool forceNewSession,
+  }) async {
     final startSessionGen = _sessionGeneration;
     final startConnGen = ++_connectivityGeneration;
     final onShift = _state.shiftState == DriverShiftState.onShift;
@@ -557,6 +769,7 @@ class DriverAvailabilityController extends ChangeNotifier {
         backendState: BackendReachabilityState.verifying,
         serverConfirmedOnline: false,
         verifying: true,
+        presenceUnsupported: false,
         statusMessage: null,
       ),
       logEvent: 'revalidate_started',
@@ -564,9 +777,12 @@ class DriverAvailabilityController extends ChangeNotifier {
     );
 
     final probe = _probeOverride ?? _defaultProbeBackend;
-    final result = await probe(onShift: onShift);
+    final res = await probe(
+      onShift: onShift,
+      forceNewSession: forceNewSession,
+      presenceSessionId: _state.presenceSessionId,
+    );
 
-    // Discard late/stale responses!
     if (startSessionGen != _sessionGeneration ||
         startConnGen != _connectivityGeneration ||
         !_state.authenticated ||
@@ -577,19 +793,11 @@ class DriverAvailabilityController extends ChangeNotifier {
       return false;
     }
 
-    if (result != BackendProbeResult.confirmed) {
-      final backendState = result == BackendProbeResult.unauthorized
-          ? BackendReachabilityState.unauthorized
-          : BackendReachabilityState.unreachable;
-      _emitState(
-        _state.copyWith(
-          backendState: backendState,
-          serverConfirmedOnline: false,
-          verifying: false,
-          socketState: DriverSocketState.disconnected,
-        ),
+    if (res.status != BackendProbeStatus.confirmed) {
+      await _applyProbeFailure(
+        res,
         logEvent: 'revalidate_failed',
-        detail: 'reason=$reason probe=${result.name}',
+        detail: 'reason=$reason',
       );
       if (onShift) {
         _disconnectSocket();
@@ -601,7 +809,6 @@ class DriverAvailabilityController extends ChangeNotifier {
     }
 
     if (!onShift) {
-      // Internet + backend healthy, but driver intentionally off shift -> stay Hors service!
       _emitState(
         _state.copyWith(
           networkState: DriverNetworkState.usable,
@@ -609,23 +816,34 @@ class DriverAvailabilityController extends ChangeNotifier {
           serverConfirmedOnline: false,
           verifying: false,
           lastConfirmedAt: _now().toUtc(),
+          presenceUnsupported: false,
+          statusMessage: null,
         ),
         logEvent: 'revalidate_ok_off_shift',
         detail: 'reason=$reason',
       );
+      await _clearStoredLease();
       await _stopForegroundGps();
       await _stopBackgroundService();
       _disconnectSocket();
       return true;
     }
 
+    await _persistLease(res);
+    final nowUtc = _now().toUtc();
     _emitState(
       _state.copyWith(
         networkState: DriverNetworkState.usable,
         backendState: BackendReachabilityState.confirmed,
         serverConfirmedOnline: true,
         verifying: false,
-        lastConfirmedAt: _now().toUtc(),
+        presenceUnsupported: false,
+        lastConfirmedAt: nowUtc,
+        presenceSessionId: res.presenceSessionId,
+        presenceMode: res.presenceMode,
+        unstableAt: res.unstableAt ?? nowUtc.add(const Duration(seconds: 10)),
+        leaseExpiresAt:
+            res.leaseExpiresAt ?? nowUtc.add(const Duration(seconds: 15)),
         statusMessage: null,
       ),
       logEvent: 'revalidate_confirmed_online',
@@ -640,7 +858,6 @@ class DriverAvailabilityController extends ChangeNotifier {
     return true;
   }
 
-  /// Updates independent GPS availability badge (never alters network/online status).
   void updateGpsAvailability(DriverGpsAvailability availability) {
     if (_state.gpsAvailability == availability) return;
     _state = _state.copyWith(gpsAvailability: availability);
@@ -648,8 +865,6 @@ class DriverAvailabilityController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Socket connect alone NEVER forces ONLINE; it triggers authenticated verification
-  /// if backend availability is not yet confirmed.
   void handleSocketStateChanged(bool connected) {
     final nextSocket =
         connected ? DriverSocketState.connected : DriverSocketState.disconnected;
@@ -681,8 +896,9 @@ class DriverAvailabilityController extends ChangeNotifier {
       return;
     }
 
-    // Connected at transport level.
-    if (!_currentNetwork.isUsable || !_state.authenticated || _state.shiftState != DriverShiftState.onShift) {
+    if (!_currentNetwork.isUsable ||
+        !_state.authenticated ||
+        _state.shiftState != DriverShiftState.onShift) {
       _disconnectSocket();
       _emitState(
         _state.copyWith(
@@ -698,7 +914,7 @@ class DriverAvailabilityController extends ChangeNotifier {
     if (_state.backendState != BackendReachabilityState.confirmed) {
       _log('socket_connected_awaiting_server_confirmation');
       notifyListeners();
-      unawaited(revalidate(reason: 'socket_reconnect'));
+      unawaited(revalidate(reason: 'socket_reconnect', forceNewSession: true));
       return;
     }
     notifyListeners();
@@ -707,19 +923,31 @@ class DriverAvailabilityController extends ChangeNotifier {
   void handleHeartbeatResult({
     required bool ok,
     bool unauthorized = false,
+    bool revoked = false,
+    String? presenceSessionId,
+    DateTime? unstableAt,
+    DateTime? leaseExpiresAt,
   }) {
     if (!_state.authenticated || _state.shiftState != DriverShiftState.onShift) {
       return;
     }
-    if (unauthorized) {
+    if (unauthorized || revoked) {
       _connectivityGeneration += 1;
+      unawaited(_clearStoredLease());
+      _offers.dismissActiveOffer();
       _emitState(
         _state.copyWith(
           backendState: BackendReachabilityState.unauthorized,
           serverConfirmedOnline: false,
           verifying: false,
+          presenceSessionId: null,
+          unstableAt: null,
+          leaseExpiresAt: null,
+          statusMessage: revoked
+              ? 'Session de présence révoquée. Veuillez réessayer.'
+              : 'Session expirée. Reconnectez-vous.',
         ),
-        logEvent: 'heartbeat_unauthorized',
+        logEvent: revoked ? 'heartbeat_revoked' : 'heartbeat_unauthorized',
       );
       return;
     }
@@ -735,24 +963,28 @@ class DriverAvailabilityController extends ChangeNotifier {
       );
       return;
     }
-    if (_currentNetwork.isUsable &&
-        _state.backendState != BackendReachabilityState.confirmed) {
+
+    if (_currentNetwork.isUsable) {
+      final nowUtc = _now().toUtc();
       _emitState(
         _state.copyWith(
           backendState: BackendReachabilityState.confirmed,
           serverConfirmedOnline: true,
-          lastConfirmedAt: _now().toUtc(),
+          lastConfirmedAt: nowUtc,
+          presenceSessionId: presenceSessionId ?? _state.presenceSessionId,
+          unstableAt: unstableAt ?? nowUtc.add(const Duration(seconds: 10)),
+          leaseExpiresAt:
+              leaseExpiresAt ?? nowUtc.add(const Duration(seconds: 15)),
         ),
-        logEvent: 'heartbeat_confirmed',
       );
     }
   }
 
-  /// Invalidates all pending requests and wipes availability on logout / session expiry.
   void handleLogout() {
     _sessionGeneration += 1;
     _connectivityGeneration += 1;
     _inFlightVerification = null;
+    unawaited(_clearStoredLease());
     _emitState(
       DriverAvailabilityState.initial().copyWith(
         networkState: _mapNetworkState(_currentNetwork),

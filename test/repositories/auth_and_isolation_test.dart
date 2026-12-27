@@ -97,6 +97,7 @@ void main() {
       clearGeocodingCache: () => callOrder.add('clearGeo'),
       clearLocalNotifications: () async => callOrder.add('clearNotif'),
       clearPendingOffers: () => callOrder.add('clearPending'),
+      onAvailabilityLogout: () => callOrder.add('availabilityLogout'),
     );
 
     await repo.logout();

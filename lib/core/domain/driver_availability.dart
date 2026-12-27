@@ -56,6 +56,11 @@ class DriverAvailabilityState {
     required this.hasActiveMission,
     required this.verifying,
     this.lastConfirmedAt,
+    this.presenceSessionId,
+    this.unstableAt,
+    this.leaseExpiresAt,
+    this.presenceMode,
+    this.presenceUnsupported = false,
     this.statusMessage,
   });
 
@@ -71,6 +76,11 @@ class DriverAvailabilityState {
         hasActiveMission: false,
         verifying: false,
         lastConfirmedAt: null,
+        presenceSessionId: null,
+        unstableAt: null,
+        leaseExpiresAt: null,
+        presenceMode: null,
+        presenceUnsupported: false,
         statusMessage: null,
       );
 
@@ -85,6 +95,11 @@ class DriverAvailabilityState {
   final bool hasActiveMission;
   final bool verifying;
   final DateTime? lastConfirmedAt;
+  final String? presenceSessionId;
+  final DateTime? unstableAt;
+  final DateTime? leaseExpiresAt;
+  final String? presenceMode;
+  final bool presenceUnsupported;
   final String? statusMessage;
 
   bool get isOffline =>
@@ -155,6 +170,11 @@ class DriverAvailabilityState {
     bool? hasActiveMission,
     bool? verifying,
     Object? lastConfirmedAt = _sentinel,
+    Object? presenceSessionId = _sentinel,
+    Object? unstableAt = _sentinel,
+    Object? leaseExpiresAt = _sentinel,
+    Object? presenceMode = _sentinel,
+    bool? presenceUnsupported,
     Object? statusMessage = _sentinel,
   }) =>
       DriverAvailabilityState(
@@ -174,6 +194,19 @@ class DriverAvailabilityState {
         lastConfirmedAt: identical(lastConfirmedAt, _sentinel)
             ? this.lastConfirmedAt
             : lastConfirmedAt as DateTime?,
+        presenceSessionId: identical(presenceSessionId, _sentinel)
+            ? this.presenceSessionId
+            : presenceSessionId as String?,
+        unstableAt: identical(unstableAt, _sentinel)
+            ? this.unstableAt
+            : unstableAt as DateTime?,
+        leaseExpiresAt: identical(leaseExpiresAt, _sentinel)
+            ? this.leaseExpiresAt
+            : leaseExpiresAt as DateTime?,
+        presenceMode: identical(presenceMode, _sentinel)
+            ? this.presenceMode
+            : presenceMode as String?,
+        presenceUnsupported: presenceUnsupported ?? this.presenceUnsupported,
         statusMessage: identical(statusMessage, _sentinel)
             ? this.statusMessage
             : statusMessage as String?,
