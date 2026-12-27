@@ -1,0 +1,10 @@
+# Copy to android/key.properties (NEVER commit key.properties or *.jks/*.keystore).
+# Alternatively set environment variables:
+#   GO212_KEYSTORE_PATH
+#   GO212_KEYSTORE_PASSWORD
+#   GO212_KEY_ALIAS
+#   GO212_KEY_PASSWORD
+storeFile=/absolute/path/to/go212-driver-upload.jks
+storePassword=REPLACE_WITH_KEYSTORE_PASSWORD
+keyAlias=upload
+keyPassword=REPLACE_WITH_KEY_PASSWORD
