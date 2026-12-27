@@ -3,11 +3,17 @@ import 'package:driver_app/core/services/driver_location_tracker.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 
-Position _pos(double lat, double lng, {double heading = 90, double speed = 5}) =>
+Position _pos(
+  double lat,
+  double lng, {
+  double heading = 90,
+  double speed = 5,
+  DateTime? timestamp,
+}) =>
     Position(
       latitude: lat,
       longitude: lng,
-      timestamp: DateTime.utc(2026, 12, 27, 1, 0, 0),
+      timestamp: timestamp ?? DateTime.utc(2026, 12, 27, 1, 0, 0),
       accuracy: 4.0,
       altitude: 0.0,
       altitudeAccuracy: 1.0,
@@ -57,9 +63,9 @@ void main() {
     expect(tracker.isTracking, isTrue);
     expect(driverEmits.length, 1); // throttled inside 5s window
 
-    // Advance clock past throttle window and push a stream update
+    // Advance clock past throttle window and push a newer stream update
     clock = clock.add(const Duration(seconds: 6));
-    ctrl.add(_pos(33.5740, -7.5900));
+    ctrl.add(_pos(33.5740, -7.5900, timestamp: clock));
     await Future<void>.delayed(Duration.zero);
 
     expect(driverEmits.length, 2);
@@ -78,13 +84,15 @@ void main() {
     var driverEmits = 0;
     var missionEmits = 0;
 
+    final fixedNow = DateTime.utc(2026, 12, 27, 1, 0, 0);
     final tracker = DriverLocationTracker(
       isLocationServiceEnabled: () async => true,
       checkPermission: () async => LocationPermission.whileInUse,
       requestPermission: () async => LocationPermission.whileInUse,
       getCurrentPosition: ({required desiredAccuracy, timeLimit}) async =>
-          _pos(33.58, -7.60),
+          _pos(33.58, -7.60, timestamp: fixedNow),
       positionStreamFactory: (_) => ctrl.stream,
+      now: () => fixedNow,
     );
 
     tracker.onDriverLocation = ({
@@ -125,13 +133,15 @@ void main() {
     final ctrl = StreamController<Position>.broadcast();
     final missionEmits = <String>[];
 
+    var clock = DateTime.utc(2026, 12, 27, 1, 0, 0);
     final tracker = DriverLocationTracker(
       isLocationServiceEnabled: () async => true,
       checkPermission: () async => LocationPermission.always,
       requestPermission: () async => LocationPermission.always,
       getCurrentPosition: ({required desiredAccuracy, timeLimit}) async =>
-          _pos(33.57, -7.58),
+          _pos(33.57, -7.58, timestamp: clock),
       positionStreamFactory: (_) => ctrl.stream,
+      now: () => clock,
     );
     tracker.onMissionLocation = ({
       required missionId,
@@ -146,7 +156,8 @@ void main() {
     tracker.setActiveMission('m-1');
     expect(missionEmits, ['m-1:33.57']);
 
-    ctrl.add(_pos(33.571, -7.581));
+    clock = clock.add(const Duration(seconds: 6));
+    ctrl.add(_pos(33.571, -7.581, timestamp: clock));
     await Future<void>.delayed(Duration.zero);
     expect(missionEmits.length, 2);
 
@@ -156,7 +167,8 @@ void main() {
 
     // Clearing matching ID stops forwarding
     tracker.clearActiveMission('m-1');
-    ctrl.add(_pos(33.572, -7.582));
+    clock = clock.add(const Duration(seconds: 6));
+    ctrl.add(_pos(33.572, -7.582, timestamp: clock));
     await Future<void>.delayed(Duration.zero);
     expect(missionEmits.length, 2);
 

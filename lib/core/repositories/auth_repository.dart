@@ -19,6 +19,7 @@ class AuthRepository {
     DriverStore? driverStore,
     MissionOfferCoordinator? offerCoordinator,
     VoidCallback? disconnectSocket,
+    Future<void> Function({required String reason})? notifyOffline,
     VoidCallback? clearGeocodingCache,
     this._readFcmToken,
     this._deleteFcmDeviceToken,
@@ -33,6 +34,8 @@ class AuthRepository {
         _offers = offerCoordinator ?? MissionOfferCoordinator.instance,
         _disconnectSocket =
             disconnectSocket ?? DriverSocketService.instance.disconnect,
+        _notifyOffline =
+            notifyOffline ?? DriverSocketService.instance.notifyExplicitOffline,
         _clearGeocodingCache =
             clearGeocodingCache ?? GeocodingService.instance.clearCache,
         _now = now ?? DateTime.now;
@@ -44,6 +47,7 @@ class AuthRepository {
   final DriverStore _store;
   final MissionOfferCoordinator _offers;
   final VoidCallback _disconnectSocket;
+  final Future<void> Function({required String reason}) _notifyOffline;
   final VoidCallback _clearGeocodingCache;
   Future<String?> Function()? _readFcmToken;
   Future<void> Function()? _deleteFcmDeviceToken;
@@ -357,6 +361,11 @@ class AuthRepository {
     if (callBackend) {
       final token = await _storage.getAccessToken();
       if (token != null && token.isNotEmpty) {
+        // 0. Best-effort immediate offline signal while JWT is still valid.
+        try {
+          await _notifyOffline(reason: 'logout');
+        } catch (_) {}
+
         // 1. Unregister FCM BEFORE revoking the backend session.
         final reader = _readFcmToken;
         if (reader != null) {

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:driver_app/core/domain/location_freshness.dart';
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 
@@ -59,6 +60,7 @@ class DriverLocationTracker extends ChangeNotifier {
   final Stream<Position> Function(LocationSettings) _positionStreamFactory;
   final Duration _minEmitInterval;
   final DateTime Function() _now;
+  final LocationFreshnessValidator _validator = LocationFreshnessValidator();
 
   void Function({
     required double lat,
@@ -75,23 +77,35 @@ class DriverLocationTracker extends ChangeNotifier {
     required double heading,
   })? onMissionLocation;
 
+  /// Fired whenever GPS availability changes independently of network presence.
+  void Function(DriverGpsAvailability availability)? onGpsAvailabilityChanged;
+
   StreamSubscription<Position>? _positionSub;
   Position? _currentPosition;
   String? _lastError;
   String? _activeMissionId;
   DateTime? _lastEmitAt;
+  DriverGpsAvailability _gpsAvailability = DriverGpsAvailability.unavailable;
   bool _dutyActive = false;
   bool _starting = false;
 
   Position? get currentPosition => _currentPosition;
   String? get lastError => _lastError;
   String? get activeMissionId => _activeMissionId;
+  DriverGpsAvailability get gpsAvailability => _gpsAvailability;
   bool get isTracking => _positionSub != null && _dutyActive;
+
+  void _setGpsAvailability(DriverGpsAvailability next) {
+    if (_gpsAvailability == next) return;
+    _gpsAvailability = next;
+    onGpsAvailabilityChanged?.call(next);
+  }
 
   Future<bool> _ensureReady({required bool promptPermission}) async {
     final serviceEnabled = await _isLocationServiceEnabled();
     if (!serviceEnabled) {
       _lastError = 'Activez la localisation sur votre téléphone.';
+      _setGpsAvailability(DriverGpsAvailability.disabled);
       notifyListeners();
       return false;
     }
@@ -103,6 +117,7 @@ class DriverLocationTracker extends ChangeNotifier {
     if (perm == LocationPermission.denied ||
         perm == LocationPermission.deniedForever) {
       _lastError = 'Autorisez la localisation pour utiliser la carte.';
+      _setGpsAvailability(DriverGpsAvailability.permissionDenied);
       notifyListeners();
       return false;
     }
@@ -145,6 +160,7 @@ class DriverLocationTracker extends ChangeNotifier {
         onError: (_) {
           _positionSub = null;
           _lastError = 'Signal GPS interrompu.';
+          _setGpsAvailability(DriverGpsAvailability.unavailable);
           notifyListeners();
         },
         onDone: () {
@@ -171,25 +187,54 @@ class DriverLocationTracker extends ChangeNotifier {
       if (!_dutyActive) return;
       _handlePosition(pos);
     } catch (e) {
-      if (kDebugMode) debugPrint('DriverLocationTracker initial fix error: $e');
+      if (kDebugMode) debugPrint('DriverLocationTracker initial fix unavailable');
       try {
         final last = await _getLastKnownPosition();
         if (last != null && _dutyActive) {
-          _handlePosition(last);
-          return;
+          // Local map centering only — never emit stale last-known fix as live GPS.
+          _currentPosition = last;
+          notifyListeners();
+          final check = _validator.validate(
+            lat: last.latitude,
+            lng: last.longitude,
+            timestamp: last.timestamp,
+            now: _now(),
+          );
+          if (check.accepted) {
+            _handlePosition(last, alreadyValidated: true);
+            return;
+          }
         }
       } catch (_) {}
       if (_dutyActive) {
         _lastError = 'Position GPS temporairement indisponible.';
+        _setGpsAvailability(DriverGpsAvailability.unavailable);
         notifyListeners();
       }
     }
   }
 
-  void _handlePosition(Position pos) {
+  void _handlePosition(Position pos, {bool alreadyValidated = false}) {
     if (!_dutyActive) return;
+    if (!alreadyValidated) {
+      final check = _validator.validate(
+        lat: pos.latitude,
+        lng: pos.longitude,
+        timestamp: pos.timestamp,
+        now: _now(),
+      );
+      if (!check.accepted) {
+        // Stale or out-of-order fix: never emit as current live GPS.
+        if (check.reason == 'stale_timestamp') {
+          _setGpsAvailability(DriverGpsAvailability.unavailable);
+        }
+        return;
+      }
+    }
+
     _currentPosition = pos;
     _lastError = null;
+    _setGpsAvailability(DriverGpsAvailability.available);
     notifyListeners();
 
     final now = _now();
@@ -266,10 +311,12 @@ class DriverLocationTracker extends ChangeNotifier {
     _positionSub = null;
     _activeMissionId = null;
     _lastEmitAt = null;
+    _validator.reset();
     await sub?.cancel();
     if (clearPosition) {
       _currentPosition = null;
       _lastError = null;
+      _setGpsAvailability(DriverGpsAvailability.unavailable);
     }
     notifyListeners();
   }

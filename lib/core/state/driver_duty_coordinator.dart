@@ -14,6 +14,7 @@ class DriverDutyCoordinator {
     DriverStore? driverStore,
     MissionOfferCoordinator? offerCoordinator,
     Future<void> Function(String driverId)? connectSocket,
+    Future<void> Function({required String reason})? notifyOffline,
     void Function()? disconnectSocket,
     Future<void> Function()? startForegroundGps,
     Future<void> Function()? stopForegroundGps,
@@ -24,6 +25,8 @@ class DriverDutyCoordinator {
         _offers = offerCoordinator ?? MissionOfferCoordinator.instance,
         _connectSocket =
             connectSocket ?? DriverSocketService.instance.connectDashboard,
+        _notifyOffline =
+            notifyOffline ?? DriverSocketService.instance.notifyExplicitOffline,
         _disconnectSocket =
             disconnectSocket ?? DriverSocketService.instance.disconnect,
         _startForegroundGps = startForegroundGps ??
@@ -41,6 +44,7 @@ class DriverDutyCoordinator {
   final DriverStore _store;
   final MissionOfferCoordinator _offers;
   final Future<void> Function(String driverId) _connectSocket;
+  final Future<void> Function({required String reason}) _notifyOffline;
   final void Function() _disconnectSocket;
   final Future<void> Function() _startForegroundGps;
   final Future<void> Function() _stopForegroundGps;
@@ -69,6 +73,10 @@ class DriverDutyCoordinator {
     _offers.dismissActiveOffer();
     await _stopForegroundGps();
     await _stopBackgroundService();
+    // Best-effort immediate offline notification; never blocks when disconnected.
+    try {
+      await _notifyOffline(reason: 'off_duty');
+    } catch (_) {}
     _disconnectSocket();
     return true;
   }

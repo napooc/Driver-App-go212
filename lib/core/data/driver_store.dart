@@ -14,7 +14,7 @@ class DriverStore extends ChangeNotifier {
   String? driverPhone;
   String? driverEmail;
   double driverRating = 5.0;
-  bool _isOnline = true;
+  bool _isOnline = false;
 
   bool get isOnline => _isOnline;
 
@@ -102,7 +102,7 @@ class DriverStore extends ChangeNotifier {
     driverPhone = null;
     driverEmail = null;
     driverRating = 5.0;
-    _isOnline = true;
+    _isOnline = false;
     missions.clear();
     totalEarnings = 0;
     notifyListeners();

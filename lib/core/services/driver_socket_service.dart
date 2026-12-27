@@ -3,6 +3,7 @@ import 'package:driver_app/core/config/app_config.dart';
 import 'package:driver_app/core/data/driver_store.dart';
 import 'package:driver_app/core/data/models.dart';
 import 'package:driver_app/core/domain/jwt_decoder.dart';
+import 'package:driver_app/core/domain/location_freshness.dart';
 import 'package:driver_app/core/network/driver_api_client.dart';
 import 'package:driver_app/core/repositories/mission_repository.dart';
 import 'package:driver_app/core/services/app_storage.dart';
@@ -23,16 +24,90 @@ class DriverSocketService {
 
   io.Socket? _socket;
   Timer? _pollTimer;
+  Timer? _heartbeatTimer;
 
   bool _connected = false;
   bool _creatingSocket = false;
   bool _refreshingSocketAuth = false;
+  bool _inForeground = true;
+  DriverGpsAvailability _gpsAvailability = DriverGpsAvailability.unavailable;
   String? _driverId;
   String? _activeBookingId;
 
   MissionOfferCoordinator get _offers => MissionOfferCoordinator.instance;
 
   bool get isConnected => _connected;
+
+  void setAppInForeground(bool inForeground) {
+    _inForeground = inForeground;
+    if (inForeground && _connected && DriverStore.instance.isOnline) {
+      _startHeartbeat();
+      emitHeartbeat();
+    } else if (!inForeground) {
+      _stopHeartbeat();
+    }
+  }
+
+  void updateGpsAvailability(DriverGpsAvailability availability) {
+    if (_gpsAvailability == availability) return;
+    _gpsAvailability = availability;
+    if (_connected && _inForeground && DriverStore.instance.isOnline) {
+      emitHeartbeat();
+    }
+  }
+
+  void _startHeartbeat() {
+    _heartbeatTimer?.cancel();
+    _heartbeatTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+      if (!_inForeground || !DriverStore.instance.isOnline || !_connected) return;
+      emitHeartbeat();
+    });
+  }
+
+  void _stopHeartbeat() {
+    _heartbeatTimer?.cancel();
+    _heartbeatTimer = null;
+  }
+
+  void emitHeartbeat() {
+    if (_socket == null ||
+        !_connected ||
+        _driverId == null ||
+        _driverId!.isEmpty ||
+        !DriverStore.instance.isOnline) {
+      return;
+    }
+    _socket!.emit('driver_heartbeat', {
+      'driverId': _driverId,
+      'dutyStatus': 'on_duty',
+      'gpsStatus': _gpsAvailability.wireValue,
+      'lifecycle': _inForeground ? 'foreground' : 'background',
+    });
+  }
+
+  /// Best-effort immediate offline notification (socket + HTTP) for explicit
+  /// off-duty or logout. Never hangs when disconnected or in airplane mode.
+  Future<void> notifyExplicitOffline({required String reason}) async {
+    final driverId = _driverId ?? DriverStore.instance.driverId;
+    if (_socket != null && _connected && driverId != null && driverId.isNotEmpty) {
+      try {
+        _socket!.emit('driver_offline', {
+          'driverId': driverId,
+          'reason': reason,
+        });
+      } catch (_) {}
+    }
+
+    try {
+      final token = await AppStorage.getToken();
+      if (token == null || token.isEmpty) return;
+      await DriverApiClient.instance.post(
+        '/api/v1/drivers/presence/offline',
+        body: {'reason': reason},
+        timeout: const Duration(seconds: 3),
+      );
+    } catch (_) {}
+  }
 
   // ── GLOBAL CALLBACKS (set once in main.dart) ─────────────────────────────
   static void Function(Map<String, dynamic>)? onBookingAssignedGlobal;
@@ -218,10 +293,18 @@ class DriverSocketService {
       );
 
       _socket!.onConnect((_) {
+        if (!DriverStore.instance.isOnline ||
+            _driverId == null ||
+            _driverId!.isEmpty) {
+          disconnect();
+          return;
+        }
         _connected = true;
         if (kDebugMode) debugPrint('✅ Socket connected: ${_socket?.id}');
-        if (_driverId != null && _driverId!.isNotEmpty) {
-          joinDriver(_driverId!);
+        joinDriver(_driverId!);
+        emitHeartbeat();
+        if (_inForeground) {
+          _startHeartbeat();
         }
         if (_activeBookingId != null) {
           _socket?.emit(
@@ -326,6 +409,7 @@ class DriverSocketService {
 
       _socket!.onDisconnect((_) {
         _connected = false;
+        _stopHeartbeat();
         if (kDebugMode) debugPrint('🔌 Socket disconnected');
       });
 
@@ -357,6 +441,7 @@ class DriverSocketService {
   }
 
   /// Emits fleet-wide live location received from [DriverLocationTracker].
+  /// Never buffers or replays stale positions while disconnected.
   void emitDriverLocation({
     required double lat,
     required double lng,
@@ -366,10 +451,14 @@ class DriverSocketService {
   }) {
     if (_socket == null ||
         !_connected ||
+        !_socket!.connected ||
         _driverId == null ||
         !DriverStore.instance.isOnline) {
       return;
     }
+    final age = DateTime.now().toUtc().difference(timestamp.toUtc());
+    if (age > const Duration(seconds: 60)) return;
+
     _socket!.emit('driver_location', {
       'driverId': _driverId,
       'lat': lat,
@@ -396,7 +485,10 @@ class DriverSocketService {
 
   void joinDriver(String driverId) {
     if (_socket == null || !_connected) return;
-    _socket!.emit('join_driver', {'driverId': driverId});
+    _socket!.emit('join_driver', {
+      'driverId': driverId,
+      'gpsStatus': _gpsAvailability.wireValue,
+    });
     if (kDebugMode) debugPrint('🚗 join_driver emitted: $driverId');
   }
 
@@ -430,6 +522,7 @@ class DriverSocketService {
       _offers.markGoEatShown(orderId);
 
   void disconnect() {
+    _stopHeartbeat();
     stopPolling();
     _socket?.disconnect();
     _socket?.dispose();

@@ -501,6 +501,8 @@ void main() async {
         lng: lng,
         heading: heading,
       );
+  DriverLocationTracker.instance.onGpsAvailabilityChanged =
+      DriverSocketService.instance.updateGpsAvailability;
 
   await Firebase.initializeApp();
   FirebaseMessaging.onBackgroundMessage(_firebaseBackgroundHandler);
@@ -646,6 +648,7 @@ class _Go212DriverAppState extends State<Go212DriverApp>
 
     if (state == AppLifecycleState.resumed) {
       BackgroundLocationService.instance.setAppInForeground(true);
+      DriverSocketService.instance.setAppInForeground(true);
       if (isAuthedOnline) {
         unawaited(DriverSocketService.instance.ensureConnected());
         unawaited(DriverLocationTracker.instance.startForegroundTracking());
@@ -656,6 +659,7 @@ class _Go212DriverAppState extends State<Go212DriverApp>
       }
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
+      DriverSocketService.instance.setAppInForeground(false);
       if (isAuthedOnline) {
         BackgroundLocationService.instance.setAppInForeground(false);
       }

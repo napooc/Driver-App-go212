@@ -131,14 +131,14 @@ void main() {
       store.addListener(() => notified++);
 
       store.setDriverInfo(id: 'd1', name: 'Ali', phone: '+212600000000');
-      store.setOnline(false);
-      expect(store.isOnline, isFalse);
+      store.setOnline(true);
+      expect(store.isOnline, isTrue);
       expect(notified, 2);
 
       store.clear();
       expect(store.driverId, isNull);
       expect(store.driverName, isNull);
-      expect(store.isOnline, isTrue);
+      expect(store.isOnline, isFalse);
       expect(store.missions, isEmpty);
       expect(store.totalEarnings, 0);
     });

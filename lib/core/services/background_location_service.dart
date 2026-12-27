@@ -21,6 +21,7 @@ import 'dart:convert';
 import 'dart:ui';
 import 'package:driver_app/core/config/app_config.dart';
 import 'package:driver_app/core/domain/jwt_decoder.dart';
+import 'package:driver_app/core/domain/location_freshness.dart';
 import 'package:driver_app/core/services/app_storage.dart';
 import 'package:flutter_background_service/flutter_background_service.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -122,24 +123,108 @@ Future<({String? token, bool unauthorized})> _refreshAccessTokenInIsolate() asyn
   }
 }
 
+/// Sends a lightweight authenticated HTTP presence heartbeat from the background
+/// FGS isolate when GPS is disabled, denied, or temporarily unavailable.
+/// Returns `true` if the isolate should stop itself (refresh explicitly rejected).
+Future<bool> _sendPresenceHeartbeatWithRefresh(
+  String initialToken, {
+  required String gpsStatus,
+  required String source,
+}) async {
+  Future<http.Response> postBeat(String token) => http
+      .post(
+        Uri.parse('${AppConfig.baseUrl}/api/v1/drivers/presence/heartbeat'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode({
+          'gpsStatus': gpsStatus,
+          'dutyStatus': 'on_duty',
+          'source': source,
+        }),
+      )
+      .timeout(const Duration(seconds: 6));
+
+  try {
+    final recheck = await _readActiveDriverAuth();
+    if (recheck == null) return true;
+    var res = await postBeat(initialToken);
+    if (res.statusCode == 401) {
+      final refreshed = await _refreshAccessTokenInIsolate();
+      if (refreshed.unauthorized) return true;
+      if (refreshed.token != null && refreshed.token!.isNotEmpty) {
+        res = await postBeat(refreshed.token!);
+        if (res.statusCode == 401 || res.statusCode == 403) return true;
+      }
+    }
+    return false;
+  } catch (_) {
+    return false;
+  }
+}
+
 /// Returns `true` if the isolate should stop itself (refresh explicitly rejected).
 Future<bool> _sendLocationWithRefresh(String initialToken) async {
   try {
+    final preAuth = await _readActiveDriverAuth();
+    if (preAuth == null) return true;
+
     final enabled = await Geolocator.isLocationServiceEnabled();
-    if (!enabled) return false;
+    if (!enabled) {
+      return await _sendPresenceHeartbeatWithRefresh(
+        preAuth.token,
+        gpsStatus: DriverGpsAvailability.disabled.wireValue,
+        source: 'http_background_heartbeat',
+      );
+    }
 
     final permission = await Geolocator.checkPermission();
     if (permission == LocationPermission.denied ||
         permission == LocationPermission.deniedForever) {
-      return false;
+      return await _sendPresenceHeartbeatWithRefresh(
+        preAuth.token,
+        gpsStatus: DriverGpsAvailability.permissionDenied.wireValue,
+        source: 'http_background_heartbeat',
+      );
     }
 
-    final pos = await Geolocator.getCurrentPosition(
-      locationSettings: const LocationSettings(
-        accuracy: LocationAccuracy.high,
-        timeLimit: Duration(seconds: 8),
-      ),
+    Position pos;
+    try {
+      pos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 8),
+        ),
+      );
+    } catch (_) {
+      return await _sendPresenceHeartbeatWithRefresh(
+        preAuth.token,
+        gpsStatus: DriverGpsAvailability.unavailable.wireValue,
+        source: 'http_background_heartbeat',
+      );
+    }
+
+    // Re-check duty & auth AFTER acquiring fix so off-duty/logout never leaks a fix.
+    final postAuth = await _readActiveDriverAuth();
+    if (postAuth == null) return true;
+
+    final validator = LocationFreshnessValidator();
+    final check = validator.validate(
+      lat: pos.latitude,
+      lng: pos.longitude,
+      timestamp: pos.timestamp,
+      now: DateTime.now().toUtc(),
     );
+    if (!check.accepted) {
+      return await _sendPresenceHeartbeatWithRefresh(
+        postAuth.token,
+        gpsStatus: check.reason == 'stale_timestamp'
+            ? 'stale'
+            : DriverGpsAvailability.unavailable.wireValue,
+        source: 'http_background_heartbeat',
+      );
+    }
 
     Future<http.Response> postFix(String token) => http
         .post(
@@ -158,7 +243,7 @@ Future<bool> _sendLocationWithRefresh(String initialToken) async {
         )
         .timeout(const Duration(seconds: 6));
 
-    var res = await postFix(initialToken);
+    var res = await postFix(postAuth.token);
     if (res.statusCode == 401) {
       final refreshed = await _refreshAccessTokenInIsolate();
       if (refreshed.unauthorized) return true;
