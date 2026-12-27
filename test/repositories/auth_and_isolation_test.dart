@@ -162,6 +162,8 @@ void main() {
       stopLocationTracking: () async => gpsStopped = true,
       disconnectSocket: () => socketDisconnected = true,
       clearGeocodingCache: () => geoCleared = true,
+      onSessionRestored: ({required driverId, required persistedOnShift}) async {},
+      onAvailabilityLogout: () {},
     );
 
     final res = await repo.login(
@@ -179,7 +181,8 @@ void main() {
     expect(DriverStore.instance.missions, isEmpty);
     expect(MissionOfferCoordinator.instance.isGoEatShown('old-offer'), isFalse);
     expect(storage.values[AppStorage.keyActiveDriverId], 'drv-b');
-    expect(storage.values[AppStorage.keyDutyOnline], 'true');
+    // Auth alone MUST NEVER start working shift or GPS tracking.
+    expect(storage.values[AppStorage.keyDutyOnline], 'false');
     expect(storage.values.containsKey(AppStorage.keyShownBookingIds), isFalse);
     expect(storage.values.containsKey(AppStorage.keySavedPass), isFalse);
   });

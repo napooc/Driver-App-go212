@@ -2,10 +2,11 @@ import 'package:driver_app/core/constants/app_assets.dart';
 import 'package:driver_app/core/constants/app_colors.dart';
 import 'package:driver_app/core/data/driver_store.dart';
 import 'package:driver_app/core/data/models.dart';
+import 'package:driver_app/core/domain/driver_availability.dart';
 import 'package:driver_app/core/repositories/mission_repository.dart';
 import 'package:driver_app/core/services/driver_location_tracker.dart';
 import 'package:driver_app/core/services/driver_socket_service.dart';
-import 'package:driver_app/core/state/driver_duty_coordinator.dart';
+import 'package:driver_app/core/state/driver_availability_controller.dart';
 import 'package:driver_app/core/state/mission_offer_coordinator.dart';
 import 'package:driver_app/core/widgets/map_widget.dart';
 import 'package:driver_app/features/missions/mission_tracking_screen.dart';
@@ -16,7 +17,15 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 class DashboardScreen extends StatefulWidget {
-  const DashboardScreen({super.key});
+  const DashboardScreen({
+    super.key,
+    this.availabilityController,
+    this.skipInitialFetch = false,
+  });
+
+  final DriverAvailabilityController? availabilityController;
+  final bool skipInitialFetch;
+
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
 }
@@ -37,8 +46,11 @@ class _DashboardScreenState extends State<DashboardScreen>
 
   late AnimationController _pulseCtrl;
 
+  DriverAvailabilityController get _availability =>
+      widget.availabilityController ?? DriverAvailabilityController.instance;
+
+  DriverAvailabilityState get _availState => _availability.state;
   String get _driverName => DriverStore.instance.driverName ?? 'Chauffeur';
-  bool get _isOnline => DriverStore.instance.isOnline;
 
   @override
   void initState() {
@@ -54,13 +66,15 @@ class _DashboardScreenState extends State<DashboardScreen>
     }
     _gpsError = _tracker.lastError;
     _tracker.addListener(_onLocationChanged);
+    _availability.addListener(_onAvailabilityChanged);
+    DriverStore.instance.addListener(_onStoreChanged);
 
-    if (_isOnline) {
+    if (!widget.skipInitialFetch && _availState.isEffectivelyOnline) {
       _startRealGps();
     }
-    _fetchActiveMissions();
-
-    DriverStore.instance.addListener(_onStoreChanged);
+    if (!widget.skipInitialFetch) {
+      _fetchActiveMissions();
+    }
 
     // Real-time GoWash status sync into DriverStore (single offer modal lives in main.dart).
     _socket.onBookingStatusUpdate = (bookingId, status) {
@@ -84,6 +98,10 @@ class _DashboardScreenState extends State<DashboardScreen>
     if (mounted) setState(() {});
   }
 
+  void _onAvailabilityChanged() {
+    if (mounted) setState(() {});
+  }
+
   void _onLocationChanged() {
     if (!mounted) return;
     final pos = _tracker.currentPosition;
@@ -94,7 +112,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   }
 
   Future<void> _fetchActiveMissions() async {
-    if (_fetching) return;
+    if (_fetching || _availState.isOffline) return;
     if (mounted) {
       setState(() {
         _fetching = true;
@@ -110,8 +128,8 @@ class _DashboardScreenState extends State<DashboardScreen>
           ServiceType.goWash,
           goWashSnap.activeMissions,
         );
-        // Forward fresh pending offers through the single global handler (deduped).
-        if (_isOnline) {
+        // Forward fresh pending offers ONLY when confirmed eligible for missions.
+        if (_availState.isEligibleForMissions) {
           for (final offer in goWashSnap.pendingOffers) {
             final id = offer['bookingId']?.toString() ?? '';
             if (id.isNotEmpty &&
@@ -152,6 +170,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   void dispose() {
     _socket.onBookingStatusUpdate = null;
     _tracker.removeListener(_onLocationChanged);
+    _availability.removeListener(_onAvailabilityChanged);
     DriverStore.instance.removeListener(_onStoreChanged);
     _pulseCtrl.dispose();
     _sheetCtrl.dispose();
@@ -159,7 +178,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   }
 
   Future<void> _startRealGps({bool recenter = false}) async {
-    if (!_isOnline) {
+    if (!_availState.isEffectivelyOnline) {
       if (!recenter) return;
       final pos = await _tracker.fetchOneShotPositionForMap();
       if (pos != null && mounted && _mapCtrl != null) {
@@ -178,35 +197,57 @@ class _DashboardScreenState extends State<DashboardScreen>
     }
   }
 
-  Future<void> _toggleOnline() async {
-    if (_isOnline) {
-      final ok = await DriverDutyCoordinator.instance.goOffline();
-      if (!ok && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Text(
-              'Terminez votre mission en cours avant de passer hors ligne.',
-            ),
-            backgroundColor: Colors.orange.shade800,
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-          ),
-        );
-      }
-      return;
-    }
-
-    final driverId = DriverStore.instance.driverId ?? '';
+  Future<void> _handleStartShift() async {
+    final driverId = DriverStore.instance.driverId ?? _availState.driverId ?? '';
     if (driverId.isEmpty) return;
-    await DriverDutyCoordinator.instance.activateOnlineDuty(driverId);
-    await _fetchActiveMissions();
+    final ok = await _availability.startShift(driverId);
+    if (ok && mounted) {
+      await _fetchActiveMissions();
+    }
   }
+
+  Future<void> _handleEndShift() async {
+    final ok = await _availability.endShift();
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text(
+            'Terminez votre mission en cours avant de terminer votre service.',
+          ),
+          backgroundColor: Colors.orange.shade800,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _handleRetryConnection() async {
+    final ok = await _availability.retryConnection();
+    if (ok && mounted && _availState.isEffectivelyOnline) {
+      await _fetchActiveMissions();
+    }
+  }
+
+  Color _statusColor(DriverDisplayStatus status) => switch (status) {
+        DriverDisplayStatus.online => AppColors.success,
+        DriverDisplayStatus.onMission => AppColors.info,
+        DriverDisplayStatus.verifying => AppColors.warning,
+        DriverDisplayStatus.unstable => Colors.orange.shade700,
+        DriverDisplayStatus.offline => AppColors.danger,
+        DriverDisplayStatus.offShift => AppColors.textHint,
+      };
 
   @override
   Widget build(BuildContext context) {
     final store = DriverStore.instance;
+    final avail = _availState;
+    final displayStatus = avail.displayStatus;
+    final statusColor = _statusColor(displayStatus);
+    final gpsWarning = avail.gpsWarningLabel;
+
     final storeMissions = store.missions;
     final active =
         storeMissions.where((m) => m.status == MissionStatus.active).toList();
@@ -215,6 +256,11 @@ class _DashboardScreenState extends State<DashboardScreen>
     final completed = storeMissions
         .where((m) => m.status == MissionStatus.completed)
         .toList();
+
+    final showLiveSheet = avail.isEffectivelyOnline;
+    final showOfflineCard = displayStatus == DriverDisplayStatus.offline;
+    final showVerifyingCard = displayStatus == DriverDisplayStatus.verifying;
+    final showOffShiftCard = displayStatus == DriverDisplayStatus.offShift;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.dark,
@@ -230,7 +276,7 @@ class _DashboardScreenState extends State<DashboardScreen>
             ),
           ),
 
-          // ── Top floating header ──
+          // ── Top floating header (NON-INTERACTIVE automatic status indicator) ──
           Positioned(
             top: MediaQuery.of(context).padding.top + 10,
             left: 16,
@@ -277,88 +323,95 @@ class _DashboardScreenState extends State<DashboardScreen>
                           color: AppColors.text,
                         ),
                       ),
-                      AnimatedBuilder(
-                        animation: _pulseCtrl,
-                        builder: (_, _) =>
-                            Row(mainAxisSize: MainAxisSize.min, children: [
-                          Container(
-                            width: 7,
-                            height: 7,
-                            decoration: BoxDecoration(
-                              color: _isOnline
-                                  ? AppColors.success
-                                  : AppColors.textHint,
-                              shape: BoxShape.circle,
-                              boxShadow: _isOnline
-                                  ? [
-                                      BoxShadow(
-                                        color: AppColors.success.withValues(
-                                            alpha: 0.5 * _pulseCtrl.value + 0.2),
-                                        blurRadius: 6,
-                                      ),
-                                    ]
-                                  : null,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Flexible(
-                            child: Text(
-                              _isOnline
-                                  ? 'EN LIGNE · DISPONIBLE'
-                                  : 'HORS LIGNE',
-                              overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.inter(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 0.5,
-                                color: _isOnline
-                                    ? AppColors.success
-                                    : AppColors.textHint,
+                      const SizedBox(height: 2),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 2,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          AnimatedBuilder(
+                            animation: _pulseCtrl,
+                            builder: (_, _) =>
+                                Row(mainAxisSize: MainAxisSize.min, children: [
+                              Container(
+                                width: 8,
+                                height: 8,
+                                decoration: BoxDecoration(
+                                  color: statusColor,
+                                  shape: BoxShape.circle,
+                                  boxShadow:
+                                      displayStatus == DriverDisplayStatus.online ||
+                                              displayStatus ==
+                                                  DriverDisplayStatus.onMission
+                                          ? [
+                                              BoxShadow(
+                                                color: statusColor.withValues(
+                                                    alpha:
+                                                        0.5 * _pulseCtrl.value +
+                                                            0.2),
+                                                blurRadius: 6,
+                                              ),
+                                            ]
+                                          : null,
+                                ),
                               ),
-                            ),
+                              const SizedBox(width: 6),
+                              Text(
+                                avail.displayLabel,
+                                style: GoogleFonts.inter(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.2,
+                                  color: statusColor,
+                                ),
+                              ),
+                            ]),
                           ),
-                        ]),
+                          if (gpsWarning != null)
+                            Row(mainAxisSize: MainAxisSize.min, children: [
+                              Icon(Icons.location_off_rounded,
+                                  size: 11, color: Colors.orange.shade800),
+                              const SizedBox(width: 3),
+                              Text(
+                                gpsWarning,
+                                style: GoogleFonts.inter(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.orange.shade800,
+                                ),
+                              ),
+                            ]),
+                        ],
                       ),
                     ],
                   ),
                 ),
+                // Non-interactive connection status pill (zero manual toggle!)
                 Semantics(
-                  toggled: _isOnline,
-                  label: _isOnline ? 'Passer hors ligne' : 'Passer en ligne',
-                  child: GestureDetector(
-                    onTap: _toggleOnline,
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 300),
-                      width: 52,
-                      height: 30,
-                      padding: const EdgeInsets.all(3),
-                      decoration: BoxDecoration(
-                        color:
-                            _isOnline ? AppColors.success : AppColors.divider,
-                        borderRadius: BorderRadius.circular(15),
-                        boxShadow: _isOnline
-                            ? [
-                                BoxShadow(
-                                  color: AppColors.success.withValues(alpha: 0.3),
-                                  blurRadius: 8,
-                                ),
-                              ]
-                            : null,
-                      ),
-                      child: AnimatedAlign(
-                        duration: const Duration(milliseconds: 250),
-                        alignment: _isOnline
-                            ? Alignment.centerRight
-                            : Alignment.centerLeft,
-                        child: Container(
-                          width: 24,
-                          height: 24,
-                          decoration: const BoxDecoration(
-                            color: Colors.white,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                      ),
+                  liveRegion: true,
+                  label: 'Statut automatique: ${avail.displayLabel}',
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: statusColor.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(14),
+                      border:
+                          Border.all(color: statusColor.withValues(alpha: 0.28)),
+                    ),
+                    child: Icon(
+                      switch (displayStatus) {
+                        DriverDisplayStatus.online => Icons.wifi_rounded,
+                        DriverDisplayStatus.onMission =>
+                          Icons.navigation_rounded,
+                        DriverDisplayStatus.verifying => Icons.sync_rounded,
+                        DriverDisplayStatus.unstable =>
+                          Icons.network_check_rounded,
+                        DriverDisplayStatus.offline => Icons.wifi_off_rounded,
+                        DriverDisplayStatus.offShift => Icons.schedule_rounded,
+                      },
+                      size: 18,
+                      color: statusColor,
                     ),
                   ),
                 ),
@@ -367,7 +420,7 @@ class _DashboardScreenState extends State<DashboardScreen>
           ),
 
           // ── Floating Stats Row ──
-          if (_isOnline)
+          if (showLiveSheet)
             Positioned(
               top: MediaQuery.of(context).padding.top + 82,
               left: 16,
@@ -403,9 +456,10 @@ class _DashboardScreenState extends State<DashboardScreen>
             ),
 
           // ── GPS error chip ──
-          if (_gpsError != null)
+          if (_gpsError != null && avail.shiftState == DriverShiftState.onShift)
             Positioned(
-              top: MediaQuery.of(context).padding.top + (_isOnline ? 142 : 84),
+              top: MediaQuery.of(context).padding.top +
+                  (showLiveSheet ? 142 : 84),
               left: 16,
               right: 16,
               child: Material(
@@ -445,9 +499,9 @@ class _DashboardScreenState extends State<DashboardScreen>
           if (!kIsWeb)
             Positioned(
               right: 16,
-              bottom: _isOnline
+              bottom: showLiveSheet
                   ? MediaQuery.of(context).size.height * 0.36
-                  : 205,
+                  : 235,
               child: FloatingActionButton.small(
                 heroTag: 'dashboard_recenter_gps',
                 tooltip: 'Recentrer sur ma position',
@@ -458,8 +512,8 @@ class _DashboardScreenState extends State<DashboardScreen>
               ),
             ),
 
-          // ── Bottom DraggableSheet ──
-          if (_isOnline)
+          // ── State-driven bottom area ──
+          if (showLiveSheet)
             DraggableScrollableSheet(
               controller: _sheetCtrl,
               initialChildSize: 0.34,
@@ -605,12 +659,60 @@ class _DashboardScreenState extends State<DashboardScreen>
                           },
                         ),
                       ),
+                    if (active.isEmpty) ...[
+                      const SizedBox(height: 20),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: _handleEndShift,
+                          icon: const Icon(Icons.stop_circle_outlined, size: 18),
+                          label: const Text('Terminer mon service'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.danger,
+                            side: BorderSide(
+                                color: AppColors.danger.withValues(alpha: 0.4)),
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
             )
+          else if (showOfflineCard)
+            _OfflineConnectionCard(
+              activeMissions: active,
+              canEndShift: avail.shiftState == DriverShiftState.onShift &&
+                  active.isEmpty,
+              onRetry: _handleRetryConnection,
+              onEndShift: _handleEndShift,
+              onOpenMission: (m) async {
+                await Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => MissionTrackingScreen(mission: m),
+                  ),
+                );
+                if (mounted) setState(() {});
+              },
+            )
+          else if (showVerifyingCard)
+            const _VerifyingConnectionCard()
+          else if (showOffShiftCard)
+            _OffShiftCard(
+              onStartShift: _handleStartShift,
+            )
           else
-            _OfflineBanner(onGoOnline: _toggleOnline),
+            _UnstableConnectionCard(
+              onRetry: _handleRetryConnection,
+              canEndShift: avail.shiftState == DriverShiftState.onShift &&
+                  active.isEmpty,
+              onEndShift: _handleEndShift,
+            ),
         ]),
       ),
     );
@@ -852,9 +954,20 @@ class _EmptyRadar extends StatelessWidget {
       );
 }
 
-class _OfflineBanner extends StatelessWidget {
-  const _OfflineBanner({required this.onGoOnline});
-  final VoidCallback onGoOnline;
+class _OfflineConnectionCard extends StatelessWidget {
+  const _OfflineConnectionCard({
+    required this.activeMissions,
+    required this.canEndShift,
+    required this.onRetry,
+    required this.onEndShift,
+    required this.onOpenMission,
+  });
+
+  final List<Mission> activeMissions;
+  final bool canEndShift;
+  final VoidCallback onRetry;
+  final VoidCallback onEndShift;
+  final ValueChanged<Mission> onOpenMission;
 
   @override
   Widget build(BuildContext context) => Positioned(
@@ -874,7 +987,7 @@ class _OfflineBanner extends StatelessWidget {
               ),
             ],
           ),
-          child: Column(children: [
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
             Container(
               width: 52,
               height: 52,
@@ -887,7 +1000,7 @@ class _OfflineBanner extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             Text(
-              'Vous êtes hors ligne',
+              'Vous êtes hors connexion',
               style: GoogleFonts.outfit(
                 fontSize: 18,
                 fontWeight: FontWeight.w800,
@@ -896,7 +1009,150 @@ class _OfflineBanner extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             Text(
-              'Activez votre statut pour recevoir des missions.',
+              'Vérifiez votre connexion Internet pour recevoir de nouvelles missions.',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.inter(
+                fontSize: 13,
+                color: AppColors.textSecondary,
+                height: 1.4,
+              ),
+            ),
+            if (activeMissions.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              ...activeMissions.map(
+                (m) => _ActiveMiniCard(
+                  mission: m,
+                  onTap: () => onOpenMission(m),
+                ),
+              ),
+            ],
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              height: 50,
+              child: ElevatedButton.icon(
+                onPressed: onRetry,
+                icon: const Icon(Icons.refresh_rounded, color: Colors.white),
+                label: Text(
+                  'Réessayer',
+                  style: GoogleFonts.outfit(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+            if (canEndShift) ...[
+              const SizedBox(height: 8),
+              TextButton(
+                onPressed: onEndShift,
+                child: Text(
+                  'Terminer mon service',
+                  style: GoogleFonts.inter(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.danger,
+                  ),
+                ),
+              ),
+            ],
+          ]),
+        ),
+      );
+}
+
+class _VerifyingConnectionCard extends StatelessWidget {
+  const _VerifyingConnectionCard();
+
+  @override
+  Widget build(BuildContext context) => Positioned(
+        bottom: 24,
+        left: 20,
+        right: 20,
+        child: Container(
+          padding: const EdgeInsets.all(22),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(24),
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.text.withValues(alpha: 0.1),
+                blurRadius: 20,
+                offset: const Offset(0, 8),
+              ),
+            ],
+          ),
+          child: Row(children: [
+            const SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.5,
+                color: AppColors.primary,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Text(
+                'Vérification de la connexion…',
+                style: GoogleFonts.outfit(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.text,
+                ),
+              ),
+            ),
+          ]),
+        ),
+      );
+}
+
+class _OffShiftCard extends StatelessWidget {
+  const _OffShiftCard({required this.onStartShift});
+  final VoidCallback onStartShift;
+
+  @override
+  Widget build(BuildContext context) => Positioned(
+        bottom: 24,
+        left: 20,
+        right: 20,
+        child: Container(
+          padding: const EdgeInsets.all(22),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(24),
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.text.withValues(alpha: 0.1),
+                blurRadius: 20,
+                offset: const Offset(0, 8),
+              ),
+            ],
+          ),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Container(
+              width: 52,
+              height: 52,
+              decoration: BoxDecoration(
+                color: AppColors.primary.withValues(alpha: 0.1),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.schedule_rounded,
+                  color: AppColors.primary, size: 26),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Hors service',
+              style: GoogleFonts.outfit(
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+                color: AppColors.text,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Démarrez votre service pour activer le suivi et recevoir des missions.',
               textAlign: TextAlign.center,
               style: GoogleFonts.inter(
                 fontSize: 13,
@@ -908,10 +1164,11 @@ class _OfflineBanner extends StatelessWidget {
             SizedBox(
               width: double.infinity,
               height: 52,
-              child: ElevatedButton(
-                onPressed: onGoOnline,
-                child: Text(
-                  'Aller en ligne',
+              child: ElevatedButton.icon(
+                onPressed: onStartShift,
+                icon: const Icon(Icons.play_arrow_rounded, color: Colors.white),
+                label: Text(
+                  'Démarrer mon service',
                   style: GoogleFonts.outfit(
                     fontSize: 16,
                     fontWeight: FontWeight.w700,
@@ -920,6 +1177,80 @@ class _OfflineBanner extends StatelessWidget {
                 ),
               ),
             ),
+          ]),
+        ),
+      );
+}
+
+class _UnstableConnectionCard extends StatelessWidget {
+  const _UnstableConnectionCard({
+    required this.onRetry,
+    required this.canEndShift,
+    required this.onEndShift,
+  });
+
+  final VoidCallback onRetry;
+  final bool canEndShift;
+  final VoidCallback onEndShift;
+
+  @override
+  Widget build(BuildContext context) => Positioned(
+        bottom: 24,
+        left: 20,
+        right: 20,
+        child: Container(
+          padding: const EdgeInsets.all(22),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(24),
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.text.withValues(alpha: 0.1),
+                blurRadius: 20,
+                offset: const Offset(0, 8),
+              ),
+            ],
+          ),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(
+              'Connexion instable',
+              style: GoogleFonts.outfit(
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+                color: Colors.orange.shade800,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Reconnexion automatique en cours…',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.inter(
+                fontSize: 13,
+                color: AppColors.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: onRetry,
+                child: const Text('Réessayer'),
+              ),
+            ),
+            if (canEndShift) ...[
+              const SizedBox(height: 8),
+              TextButton(
+                onPressed: onEndShift,
+                child: Text(
+                  'Terminer mon service',
+                  style: GoogleFonts.inter(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.danger,
+                  ),
+                ),
+              ),
+            ],
           ]),
         ),
       );

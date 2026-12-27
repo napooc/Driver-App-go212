@@ -19,6 +19,7 @@ class DriverApiClient {
     TokenStorage? tokenStorage,
     String? baseUrl,
     this.onSessionExpired,
+    this.onTokenRefreshed,
   })  : _http = httpClient ?? http.Client(),
         _storage = tokenStorage ?? AppStorage.tokens,
         _baseUrl = baseUrl ?? AppConfig.baseUrl;
@@ -31,6 +32,9 @@ class DriverApiClient {
 
   /// Invoked when the refresh token is explicitly rejected (`401`/`403`).
   VoidCallback? onSessionExpired;
+
+  /// Invoked after a successful token refresh so availability revalidates.
+  VoidCallback? onTokenRefreshed;
 
   Future<bool>? _inFlightRefresh;
   int _authGeneration = 0;
@@ -217,6 +221,9 @@ class DriverApiClient {
                 ? newRefresh
                 : null,
           );
+          if (gen == _authGeneration) {
+            onTokenRefreshed?.call();
+          }
           return true;
         }
         return false;

@@ -6,6 +6,8 @@ import 'package:driver_app/core/network/driver_api_client.dart';
 import 'package:driver_app/core/repositories/auth_repository.dart';
 import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/services/driver_location_tracker.dart';
+import 'package:driver_app/core/services/network_monitor.dart';
+import 'package:driver_app/core/state/driver_availability_controller.dart';
 import 'package:driver_app/core/state/driver_duty_coordinator.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
@@ -141,9 +143,14 @@ void main() {
   test('goOffline during network loss persists off-duty, stops services, and never restarts on sync', () async {
     final storage = _MemStorage();
     final events = <String>[];
-    final coordinator = DriverDutyCoordinator(
+    final avail = DriverAvailabilityController(
       tokenStorage: storage,
       driverStore: DriverStore.instance,
+      networkMonitor: NetworkMonitor(
+        readSnapshot: () async => NetworkSnapshot.wifiUsable,
+        updates: const Stream.empty(),
+      ),
+      probeBackend: ({required onShift}) async => BackendProbeResult.confirmed,
       connectSocket: (id) async => events.add('connect:$id'),
       notifyOffline: ({required reason}) async {
         events.add('notifyOffline:$reason');
@@ -158,8 +165,14 @@ void main() {
       },
       stopBackgroundService: () async => events.add('stopBg'),
     );
+    await avail.initialize();
+    await avail.restoreAuthenticatedSession(
+      driverId: 'drv-1',
+      persistedOnShift: false,
+    );
+    final coordinator = DriverDutyCoordinator(availabilityController: avail);
 
-    await coordinator.activateOnlineDuty('drv-1');
+    expect(await coordinator.startShift('drv-1'), isTrue);
     expect(storage.values[AppStorage.keyDutyOnline], 'true');
     events.clear();
 
@@ -173,6 +186,7 @@ void main() {
     events.clear();
     await coordinator.syncDutyOnStartup('drv-1');
     expect(events, ['stopGps', 'stopBg', 'disconnect']);
+    avail.dispose();
   });
 
   test('logout while disconnected notifies best-effort and wipes session without hanging', () async {

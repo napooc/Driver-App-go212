@@ -125,13 +125,13 @@ void main() {
       expect(store.totalEarnings, 15);
     });
 
-    test('setOnline notifies listeners and clear resets everything', () {
+    test('applyConfirmedOnline notifies listeners and clear resets everything', () {
       final store = DriverStore.instance;
       var notified = 0;
       store.addListener(() => notified++);
 
       store.setDriverInfo(id: 'd1', name: 'Ali', phone: '+212600000000');
-      store.setOnline(true);
+      store.applyConfirmedOnline(true);
       expect(store.isOnline, isTrue);
       expect(notified, 2);
 

@@ -77,12 +77,25 @@ class DriverSocketService {
         !DriverStore.instance.isOnline) {
       return;
     }
-    _socket!.emit('driver_heartbeat', {
-      'driverId': _driverId,
-      'dutyStatus': 'on_duty',
-      'gpsStatus': _gpsAvailability.wireValue,
-      'lifecycle': _inForeground ? 'foreground' : 'background',
-    });
+    _socket!.emitWithAck(
+      'driver_heartbeat',
+      {
+        'driverId': _driverId,
+        'dutyStatus': 'on_duty',
+        'gpsStatus': _gpsAvailability.wireValue,
+        'lifecycle': _inForeground ? 'foreground' : 'background',
+      },
+      ack: (dynamic response) {
+        if (response is Map) {
+          final ok = response['ok'] == true;
+          final code = response['code']?.toString() ?? '';
+          onHeartbeatResult?.call(
+            ok: ok,
+            unauthorized: code == 'FORBIDDEN' || code == 'UNAUTHORIZED',
+          );
+        }
+      },
+    );
   }
 
   /// Best-effort immediate offline notification (socket + HTTP) for explicit
@@ -116,6 +129,8 @@ class DriverSocketService {
 
   // Per-screen optional callbacks
   void Function(String error)? onError;
+  void Function(bool connected)? onSocketStateChanged;
+  void Function({required bool ok, bool unauthorized})? onHeartbeatResult;
   void Function(double lat, double lng)? onClientLocation;
   void Function(String bookingId, String status)? onBookingStatusUpdate;
   void Function(Map<String, dynamic> data)? onGoEatOrderAccepted;
@@ -301,6 +316,7 @@ class DriverSocketService {
         }
         _connected = true;
         if (kDebugMode) debugPrint('✅ Socket connected: ${_socket?.id}');
+        onSocketStateChanged?.call(true);
         joinDriver(_driverId!);
         emitHeartbeat();
         if (_inForeground) {
@@ -410,6 +426,7 @@ class DriverSocketService {
       _socket!.onDisconnect((_) {
         _connected = false;
         _stopHeartbeat();
+        onSocketStateChanged?.call(false);
         if (kDebugMode) debugPrint('🔌 Socket disconnected');
       });
 

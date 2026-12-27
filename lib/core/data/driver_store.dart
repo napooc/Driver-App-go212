@@ -18,7 +18,10 @@ class DriverStore extends ChangeNotifier {
 
   bool get isOnline => _isOnline;
 
-  void setOnline(bool value) {
+  /// Updated exclusively by [DriverAvailabilityController] after real
+  /// OS connectivity and authenticated server confirmation.
+  /// Never call directly from UI toggles, login, or persisted storage.
+  void applyConfirmedOnline(bool value) {
     if (_isOnline == value) return;
     _isOnline = value;
     notifyListeners();

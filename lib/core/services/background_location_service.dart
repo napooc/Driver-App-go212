@@ -289,7 +289,7 @@ Future<void> _ensureTrackingChannel(
   const androidChannel = AndroidNotificationChannel(
     _kNotifChannelId,
     _kNotifChannelName,
-    description: 'GO212 envoie votre position au serveur quand vous êtes en ligne',
+    description: 'GO212 envoie votre position au serveur pendant votre service',
     importance: Importance.low,
     playSound: false,
     enableVibration: false,
@@ -581,7 +581,7 @@ class BackgroundLocationService {
         autoStartOnBoot: false,
         notificationChannelId: _kNotifChannelId,
         initialNotificationTitle: 'GO212 Driver',
-        initialNotificationContent: 'En ligne — Suivi de position actif',
+        initialNotificationContent: 'Service actif — Suivi de position',
         foregroundServiceNotificationId: _kNotifId,
         foregroundServiceTypes: [AndroidForegroundType.location],
       ),

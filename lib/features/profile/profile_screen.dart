@@ -1,7 +1,9 @@
 import 'package:driver_app/core/constants/app_assets.dart';
 import 'package:driver_app/core/constants/app_colors.dart';
 import 'package:driver_app/core/data/driver_store.dart';
+import 'package:driver_app/core/domain/driver_availability.dart';
 import 'package:driver_app/core/repositories/auth_repository.dart';
+import 'package:driver_app/core/state/driver_availability_controller.dart';
 import 'package:driver_app/features/auth/login_screen.dart';
 import 'package:driver_app/features/profile/help_support_screen.dart';
 import 'package:material_ui/material_ui.dart';
@@ -13,10 +15,13 @@ class ProfileScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final store = DriverStore.instance;
+    final availability = DriverAvailabilityController.instance;
     return AnimatedBuilder(
-      animation: store,
+      animation: Listenable.merge([store, availability]),
       builder: (context, _) {
-        final isOnline = store.isOnline;
+        final avail = availability.state;
+        final isOnline = avail.displayStatus == DriverDisplayStatus.online ||
+            avail.displayStatus == DriverDisplayStatus.onMission;
         return Scaffold(
           backgroundColor: AppColors.background,
           body: CustomScrollView(
@@ -74,7 +79,7 @@ class ProfileScreen extends StatelessWidget {
                               ),
                               const SizedBox(width: 6),
                               Text(
-                                isOnline ? 'EN LIGNE' : 'HORS LIGNE',
+                                avail.displayLabel.toUpperCase(),
                                 style: GoogleFonts.inter(
                                     fontSize: 10,
                                     fontWeight: FontWeight.w800,
@@ -163,6 +168,18 @@ class ProfileScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 20),
 
+                // Explicit shift end (independent from connectivity)
+                if (avail.shiftState == DriverShiftState.onShift &&
+                    !avail.hasActiveMission) ...[
+                  _MenuItem(
+                    Icons.stop_circle_outlined,
+                    'Terminer mon service',
+                    'Arrêter le suivi de position',
+                    Colors.orange.shade800,
+                    () => availability.endShift(),
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 // Danger zone
                 _MenuItem(
                   Icons.logout_rounded,

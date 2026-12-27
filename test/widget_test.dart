@@ -71,6 +71,8 @@ void main() {
       tokenStorage: storage,
       disconnectSocket: () {},
       clearGeocodingCache: () {},
+      onSessionRestored: ({required driverId, required persistedOnShift}) async {},
+      onAvailabilityLogout: () {},
     );
 
     await t.pumpWidget(MaterialApp(home: LoginScreen(authRepository: repo)));

@@ -7,6 +7,7 @@ import 'package:driver_app/core/network/driver_api_client.dart';
 import 'package:driver_app/core/services/app_storage.dart';
 import 'package:driver_app/core/services/driver_socket_service.dart';
 import 'package:driver_app/core/services/geocoding_service.dart';
+import 'package:driver_app/core/state/driver_availability_controller.dart';
 import 'package:driver_app/core/state/mission_offer_coordinator.dart';
 import 'package:flutter/foundation.dart';
 
@@ -21,6 +22,9 @@ class AuthRepository {
     VoidCallback? disconnectSocket,
     Future<void> Function({required String reason})? notifyOffline,
     VoidCallback? clearGeocodingCache,
+    Future<void> Function({required String driverId, required bool persistedOnShift})?
+        onSessionRestored,
+    VoidCallback? onAvailabilityLogout,
     this._readFcmToken,
     this._deleteFcmDeviceToken,
     this._stopBackgroundWork,
@@ -38,6 +42,16 @@ class AuthRepository {
             notifyOffline ?? DriverSocketService.instance.notifyExplicitOffline,
         _clearGeocodingCache =
             clearGeocodingCache ?? GeocodingService.instance.clearCache,
+        _onSessionRestored = onSessionRestored ??
+            ((
+                {required String driverId, required bool persistedOnShift}) =>
+                DriverAvailabilityController.instance
+                    .restoreAuthenticatedSession(
+                      driverId: driverId,
+                      persistedOnShift: persistedOnShift,
+                    )),
+        _onAvailabilityLogout = onAvailabilityLogout ??
+            DriverAvailabilityController.instance.handleLogout,
         _now = now ?? DateTime.now;
 
   static final AuthRepository instance = AuthRepository();
@@ -49,6 +63,9 @@ class AuthRepository {
   final VoidCallback _disconnectSocket;
   final Future<void> Function({required String reason}) _notifyOffline;
   final VoidCallback _clearGeocodingCache;
+  final Future<void> Function(
+      {required String driverId, required bool persistedOnShift}) _onSessionRestored;
+  final VoidCallback _onAvailabilityLogout;
   Future<String?> Function()? _readFcmToken;
   Future<void> Function()? _deleteFcmDeviceToken;
   Future<void> Function()? _stopBackgroundWork;
@@ -95,6 +112,7 @@ class AuthRepository {
       await _clearLocalNotifications?.call();
     } catch (_) {}
 
+    _onAvailabilityLogout();
     _store.clear();
 
     await _storage.delete(AppStorage.keyShownBookingIds);
@@ -171,7 +189,8 @@ class AuthRepository {
         if (profile.id.isNotEmpty) {
           await _storage.write(AppStorage.keyActiveDriverId, profile.id);
         }
-        await _storage.write(AppStorage.keyDutyOnline, 'true');
+        // Authentication alone NEVER starts a working shift or GPS tracking.
+        await _storage.write(AppStorage.keyDutyOnline, 'false');
 
         if (rememberPhone) {
           await _storage.write(AppStorage.keySavedPhone, phone.trim());
@@ -187,7 +206,10 @@ class AuthRepository {
           phone: profile.phone,
           email: profile.email,
         );
-        _store.setOnline(true);
+        await _onSessionRestored(
+          driverId: profile.id,
+          persistedOnShift: false,
+        );
 
         // Bind FCM token to this newly authenticated driver (non-blocking).
         unawaited(registerCurrentFcmToken());
@@ -279,7 +301,12 @@ class AuthRepository {
         name: resolved.name.isNotEmpty ? resolved.name : 'Driver GO212',
         phone: resolved.phone,
       );
-      _store.setOnline(savedDuty != 'false');
+      // NEVER restore ONLINE directly from persisted storage!
+      // Only pass shift intent to DriverAvailabilityController for server validation.
+      await _onSessionRestored(
+        driverId: resolved.subject,
+        persistedOnShift: savedDuty == 'true',
+      );
 
       return SessionRestoreOutcome.authenticated;
     } catch (_) {
@@ -296,7 +323,10 @@ class AuthRepository {
               name: claims.name.isNotEmpty ? claims.name : 'Driver GO212',
               phone: claims.phone,
             );
-            _store.setOnline(savedDuty != 'false');
+            await _onSessionRestored(
+              driverId: claims.subject,
+              persistedOnShift: savedDuty == 'true',
+            );
             return SessionRestoreOutcome.authenticated;
           }
         }

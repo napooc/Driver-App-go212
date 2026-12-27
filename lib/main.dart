@@ -14,6 +14,7 @@ import 'package:flutter_background_service/flutter_background_service.dart'
     show ServiceInstance;
 import 'package:driver_app/core/services/driver_location_tracker.dart';
 import 'package:driver_app/core/services/driver_socket_service.dart';
+import 'package:driver_app/core/state/driver_availability_controller.dart';
 import 'package:driver_app/core/state/mission_offer_coordinator.dart';
 import 'package:driver_app/core/theme/app_theme.dart';
 import 'package:driver_app/core/widgets/offer_countdown_builder.dart';
@@ -238,8 +239,9 @@ void _showErrorSnack(String msg) {
 // MODALS (wired to MissionOfferCoordinator + MissionRepository)
 // ─────────────────────────────────────────────────────────────────────────────
 bool _isAuthenticatedAndOnlineForPayload(Map<String, dynamic> data) {
+  final avail = DriverAvailabilityController.instance.state;
   final currentDriverId = DriverStore.instance.driverId ?? '';
-  if (currentDriverId.isEmpty || !DriverStore.instance.isOnline) return false;
+  if (currentDriverId.isEmpty || !avail.isEligibleForMissions) return false;
   final target =
       (data['driverId'] ?? data['targetDriverId'])?.toString().trim() ?? '';
   if (target.isNotEmpty && target != currentDriverId) return false;
@@ -475,6 +477,13 @@ void main() async {
     clearPendingOffers: _clearPendingNotificationState,
   );
   DriverApiClient.instance.onSessionExpired = _handleSessionExpired;
+  DriverApiClient.instance.onTokenRefreshed = () => unawaited(
+        DriverAvailabilityController.instance.revalidate(reason: 'auth_refresh'),
+      );
+  DriverSocketService.instance.onSocketStateChanged =
+      DriverAvailabilityController.instance.handleSocketStateChanged;
+  DriverSocketService.instance.onHeartbeatResult =
+      DriverAvailabilityController.instance.handleHeartbeatResult;
   DriverLocationTracker.instance.onDriverLocation = ({
     required double lat,
     required double lng,
@@ -501,14 +510,17 @@ void main() async {
         lng: lng,
         heading: heading,
       );
-  DriverLocationTracker.instance.onGpsAvailabilityChanged =
-      DriverSocketService.instance.updateGpsAvailability;
+  DriverLocationTracker.instance.onGpsAvailabilityChanged = (availability) {
+    DriverAvailabilityController.instance.updateGpsAvailability(availability);
+    DriverSocketService.instance.updateGpsAvailability(availability);
+  };
 
   await Firebase.initializeApp();
   FirebaseMessaging.onBackgroundMessage(_firebaseBackgroundHandler);
 
   await _initNotifications();
   await BackgroundLocationService.initialize();
+  await DriverAvailabilityController.instance.initialize();
 
   DriverSocketService.onBookingAssignedGlobal = (data) {
     HapticFeedback.heavyImpact();
@@ -642,25 +654,24 @@ class _Go212DriverAppState extends State<Go212DriverApp>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final isAuthedOnline =
-        (DriverStore.instance.driverId?.isNotEmpty ?? false) &&
-            DriverStore.instance.isOnline;
+    final avail = DriverAvailabilityController.instance.state;
+    final isAuthedOnShift =
+        avail.authenticated && avail.shiftState.name == 'onShift';
 
     if (state == AppLifecycleState.resumed) {
       BackgroundLocationService.instance.setAppInForeground(true);
       DriverSocketService.instance.setAppInForeground(true);
-      if (isAuthedOnline) {
-        unawaited(DriverSocketService.instance.ensureConnected());
-        unawaited(DriverLocationTracker.instance.startForegroundTracking());
+      // Always revalidate availability against OS network + authenticated server
+      // on app resume, screen unlock, and background-to-foreground transition.
+      if (avail.authenticated) {
         unawaited(
-          BackgroundLocationService.instance
-              .startIfAuthorizedAndPermitted(appInForeground: true),
+          DriverAvailabilityController.instance.revalidate(reason: 'app_resumed'),
         );
       }
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
       DriverSocketService.instance.setAppInForeground(false);
-      if (isAuthedOnline) {
+      if (isAuthedOnShift) {
         BackgroundLocationService.instance.setAppInForeground(false);
       }
     }
