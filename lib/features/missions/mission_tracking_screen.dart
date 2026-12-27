@@ -2,13 +2,13 @@ import 'dart:async';
 import 'package:driver_app/core/constants/app_colors.dart';
 import 'package:driver_app/core/data/models.dart';
 import 'package:driver_app/core/repositories/mission_repository.dart';
+import 'package:driver_app/core/services/driver_location_tracker.dart';
 import 'package:driver_app/core/services/driver_socket_service.dart';
 import 'package:driver_app/core/services/geocoding_service.dart';
 import 'package:driver_app/core/services/routing_service.dart';
 import 'package:driver_app/core/widgets/map_widget.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -35,6 +35,7 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
   late Mission m;
   late AnimationController _pulseCtrl, _stepCtrl, _washCtrl;
   final _socket = DriverSocketService.instance;
+  final _tracker = DriverLocationTracker.instance;
 
   // GPS — null until actual GPS fix confirmed (prevents fake Casablanca position on map)
   bool _gpsReady = false;
@@ -44,7 +45,6 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
   List<LatLng> _routePoints = [];
   LatLngBounds? _routeBounds; // for camera fitBounds
   double? _routeDistanceKm;
-  StreamSubscription<Position>? _posSub;
   DateTime? _lastRouteFetch; // throttle route API calls
   bool _routeFetchInProgress = false; // prevent concurrent fetches
   bool _advancing = false;
@@ -185,11 +185,12 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
     _washCtrl.dispose();
     _washTimer?.cancel();
     _prepTimer?.cancel();
-    _posSub?.cancel();
+    _tracker.removeListener(_onTrackerLocation);
     _socket.onClientLocation = null;
     _socket.onGoEatOrderAccepted = null;
     if (m.status == MissionStatus.completed ||
         m.status == MissionStatus.refused) {
+      _tracker.clearActiveMission(m.id);
       _socket.endMission();
     }
     super.dispose();
@@ -262,83 +263,38 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
     }
   }
 
-  // ── GPS + routing ─────────────────────────────────────────────
-  Future<void> _startRealGpsAndRoute() async {
-    final ok = await DriverSocketService.instance.requestLocationPermission();
-    if (!ok) {
-      if (kDebugMode) debugPrint('❌ Location permission denied — map will not show driver position');
-      return;
-    }
-    try {
-      if (kDebugMode) debugPrint('📍 Acquiring GPS fix...');
-      final pos = await Geolocator.getCurrentPosition(
-        desiredAccuracy: LocationAccuracy.high,
-        timeLimit: const Duration(seconds: 15),
-      );
-      if (!mounted) return;
-
-      final realPos = LatLng(pos.latitude, pos.longitude);
-      if (kDebugMode) {
-        debugPrint('✅ GPS fix: ${pos.latitude}, ${pos.longitude} '
-            '(accuracy: ${pos.accuracy.toStringAsFixed(0)}m)');
-      }
-
-      setState(() {
-        _driverPos = realPos;
-        _gpsReady = true; // ← now the map will show the real driver marker
-      });
-
-      // Send initial position to server
-      _socket.sendDriverLocation(m.id, pos.latitude, pos.longitude);
-
-      // Fetch route now that we have a real origin
+  // ── GPS + routing (subscribes to single DriverLocationTracker stream) ────────
+  void _startRealGpsAndRoute() {
+    _tracker.setActiveMission(m.id);
+    _tracker.addListener(_onTrackerLocation);
+    final existing = _tracker.currentPosition;
+    if (existing != null) {
+      _driverPos = LatLng(existing.latitude, existing.longitude);
+      _gpsReady = true;
       if (_activeDestination != null) {
-        if (kDebugMode) {
-          debugPrint('🗺️  Fetching route → dest: ${_activeDestination!.latitude}, ${_activeDestination!.longitude}');
-        }
         _fetchGoogleRoute();
-      } else {
-        if (kDebugMode) debugPrint('⚠️  No active destination yet — route fetch deferred');
       }
+    }
+    if (!_tracker.isTracking) {
+      _tracker.startForegroundTracking();
+    }
+  }
 
-      // Stream updates
-      _posSub = Geolocator.getPositionStream(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          distanceFilter: 5,
-        ),
-      ).listen((p) {
-        if (!mounted) return;
-        final newPos = LatLng(p.latitude, p.longitude);
-        setState(() {
-          _driverPos = newPos;
-          _gpsReady = true;
-        });
-        _socket.sendDriverLocation(m.id, p.latitude, p.longitude);
-        // Throttle route fetch — only refetch every 30s or if no route yet
-        if (_activeDestination != null &&
-            (_routePoints.isEmpty ||
-             _lastRouteFetch == null ||
-             DateTime.now().difference(_lastRouteFetch!).inSeconds > 30)) {
-          _lastRouteFetch = DateTime.now();
-          _fetchGoogleRoute();
-        }
-      });
-    } catch (e) {
-      if (kDebugMode) debugPrint('❌ GPS error: $e');
-      // Try with last-known position as fallback
-      try {
-        final last = await Geolocator.getLastKnownPosition();
-        if (last != null && mounted) {
-          if (kDebugMode) debugPrint('📍 Using last-known GPS: ${last.latitude}, ${last.longitude}');
-          setState(() {
-            _driverPos = LatLng(last.latitude, last.longitude);
-            _gpsReady = true;
-          });
-          _socket.sendDriverLocation(m.id, last.latitude, last.longitude);
-          if (_activeDestination != null) _fetchGoogleRoute();
-        }
-      } catch (_) {}
+  void _onTrackerLocation() {
+    if (!mounted) return;
+    final pos = _tracker.currentPosition;
+    if (pos == null) return;
+    setState(() {
+      _driverPos = LatLng(pos.latitude, pos.longitude);
+      _gpsReady = true;
+    });
+    // Throttle route fetch — only refetch every 30s or if no route yet
+    if (_activeDestination != null &&
+        (_routePoints.isEmpty ||
+            _lastRouteFetch == null ||
+            DateTime.now().difference(_lastRouteFetch!).inSeconds > 30)) {
+      _lastRouteFetch = DateTime.now();
+      _fetchGoogleRoute();
     }
   }
 

@@ -1,6 +1,6 @@
 import 'package:driver_app/core/constants/app_colors.dart';
 import 'package:driver_app/core/data/driver_store.dart';
-import 'package:driver_app/core/services/driver_socket_service.dart';
+import 'package:driver_app/core/state/driver_duty_coordinator.dart';
 import 'package:driver_app/features/dashboard/dashboard_screen.dart';
 import 'package:driver_app/features/history/history_screen.dart';
 import 'package:driver_app/features/profile/profile_screen.dart';
@@ -18,7 +18,6 @@ class _MainShellState extends State<MainShell>
     with SingleTickerProviderStateMixin {
   int _idx = 0;
   late AnimationController _lineCtrl;
-  final _socket = DriverSocketService.instance;
 
   String get _driverId => DriverStore.instance.driverId ?? '';
 
@@ -48,7 +47,7 @@ class _MainShellState extends State<MainShell>
     // Global offer modals are owned solely by main.dart + MissionOfferCoordinator.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_driverId.isNotEmpty) {
-        _socket.connectDashboard(_driverId);
+        DriverDutyCoordinator.instance.syncDutyOnStartup(_driverId);
       }
     });
   }

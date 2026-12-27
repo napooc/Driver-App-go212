@@ -5,7 +5,7 @@ import 'package:driver_app/core/constants/app_colors.dart';
 import 'package:driver_app/core/data/driver_store.dart';
 import 'package:driver_app/core/domain/driver_session.dart';
 import 'package:driver_app/core/repositories/auth_repository.dart';
-import 'package:driver_app/core/services/driver_socket_service.dart';
+import 'package:driver_app/core/state/driver_duty_coordinator.dart';
 import 'package:driver_app/features/auth/login_screen.dart';
 import 'package:driver_app/features/navigation/main_shell.dart';
 import 'package:flutter/material.dart';
@@ -87,8 +87,8 @@ class _SplashScreenState extends State<SplashScreen>
       final driverId = DriverStore.instance.driverId ?? '';
       if (driverId.isNotEmpty) {
         try {
-          await DriverSocketService.instance
-              .connectDashboard(driverId)
+          await DriverDutyCoordinator.instance
+              .syncDutyOnStartup(driverId)
               .timeout(const Duration(seconds: 4));
         } catch (_) {}
       }

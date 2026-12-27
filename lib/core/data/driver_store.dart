@@ -55,6 +55,26 @@ class DriverStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Replaces active missions of [service] with server truth without touching
+  /// other services or completed history entries.
+  void syncServiceMissions(
+    ServiceType service,
+    List<Mission> activeFromServer,
+  ) {
+    final serverIds = activeFromServer.map((m) => m.id).toSet();
+    missions.removeWhere(
+      (existing) =>
+          existing.service == service &&
+          existing.status == MissionStatus.active &&
+          !serverIds.contains(existing.id),
+    );
+    for (final m in activeFromServer) {
+      missions.removeWhere((e) => e.id == m.id);
+      missions.insert(0, m);
+    }
+    notifyListeners();
+  }
+
   void updateMissionStatus(String id, MissionStatus status, DeliveryStep step) {
     final idx = missions.indexWhere((m) => m.id == id);
     if (idx != -1) {

@@ -33,6 +33,13 @@ class DriverApiClient {
   VoidCallback? onSessionExpired;
 
   Future<bool>? _inFlightRefresh;
+  int _authGeneration = 0;
+
+  /// Invalidates any in-flight refresh so stale responses from a previous
+  /// driver session cannot overwrite storage or fire [onSessionExpired].
+  void invalidateSession() {
+    _authGeneration++;
+  }
 
   Uri _uri(String path) =>
       path.startsWith('http://') || path.startsWith('https://')
@@ -176,10 +183,12 @@ class DriverApiClient {
   }
 
   Future<bool> _performRefresh() async {
+    final gen = _authGeneration;
     final refreshToken = await _storage.getRefreshToken();
+    if (gen != _authGeneration) return false;
     if (refreshToken == null || refreshToken.isEmpty) {
       await _storage.clearTokens();
-      onSessionExpired?.call();
+      if (gen == _authGeneration) onSessionExpired?.call();
       return false;
     }
 
@@ -192,6 +201,8 @@ class DriverApiClient {
           )
           .timeout(const Duration(seconds: 6));
 
+      if (gen != _authGeneration) return false;
+
       if (res.statusCode == 200) {
         final decoded = jsonDecode(res.body);
         final data = decoded is Map ? decoded['data'] : null;
@@ -199,6 +210,7 @@ class DriverApiClient {
         final newRefresh =
             data is Map ? data['refresh_token']?.toString() : null;
         if (newAccess != null && newAccess.isNotEmpty) {
+          if (gen != _authGeneration) return false;
           await _storage.saveTokens(
             accessToken: newAccess,
             refreshToken: (newRefresh != null && newRefresh.isNotEmpty)
@@ -211,8 +223,9 @@ class DriverApiClient {
       }
 
       if (res.statusCode == 401 || res.statusCode == 403) {
+        if (gen != _authGeneration) return false;
         await _storage.clearTokens();
-        onSessionExpired?.call();
+        if (gen == _authGeneration) onSessionExpired?.call();
         return false;
       }
 

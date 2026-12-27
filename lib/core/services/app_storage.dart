@@ -67,6 +67,8 @@ class AppStorage {
   static const String keySavedPass = 'saved_password';
   static const String keySavedRemember = 'saved_remember';
   static const String keyShownBookingIds = 'shown_booking_ids';
+  static const String keyDutyOnline = 'driver_duty_online';
+  static const String keyActiveDriverId = 'active_driver_id';
 
   static Future<String?> getToken() => instance.read(key: keyAccessToken);
   static Future<String?> getRefresh() => instance.read(key: keyRefreshToken);

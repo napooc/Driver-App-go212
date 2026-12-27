@@ -10,7 +10,6 @@
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
     <application
         android:label="GO212 Driver"
@@ -65,11 +64,11 @@
             android:exported="true"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
-        <!-- flutter_background_service: always-on socket + GPS foreground service -->
-        <!-- location: GPS tracking, dataSync: socket.io network connection (Android 14+ requirement) -->
+        <!-- flutter_background_service: location-only foreground service for active-duty GPS tracking -->
+        <!-- Android 14+/15+ Play policy compliance: FCM handles background offer pushes -->
         <service
             android:name="id.flutter.flutter_background_service.BackgroundService"
-            android:foregroundServiceType="location|dataSync"
+            android:foregroundServiceType="location"
             android:exported="false"
             tools:replace="android:exported" />
 

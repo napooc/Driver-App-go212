@@ -59,12 +59,24 @@ class MissionRepository {
   static final MissionRepository instance = MissionRepository();
 
   final DriverApiClient _api;
+  final Map<String, Future<MissionAcceptResult>> _inFlightAccepts = {};
 
   static const List<String> _expiryKeys = [
     'offerExpiresAt',
     'offer_expires_at',
     'expiresAt',
     'expires_at',
+    'serverNow',
+    'server_now',
+    'serverTime',
+    'server_time',
+    'offerTtlSeconds',
+    'offer_ttl_seconds',
+    'timeoutSeconds',
+    'timeout_seconds',
+    'remainingSeconds',
+    'remaining_seconds',
+    'timestamp',
   ];
 
   void _copyExpiryKeys(Map source, Map<String, dynamic> target) {
@@ -255,16 +267,29 @@ class MissionRepository {
     return offers;
   }
 
-  /// Accepts a GoWash booking after server confirmation (never swallows errors).
-  Future<MissionAcceptResult> acceptGoWash(Map<String, dynamic> data) async {
+  /// Accepts a GoWash booking after server confirmation (single-flight per ID).
+  Future<MissionAcceptResult> acceptGoWash(Map<String, dynamic> data) {
     final bookingId = data['bookingId']?.toString() ?? '';
     if (bookingId.isEmpty) {
-      return const MissionAcceptResult(
+      return Future.value(const MissionAcceptResult(
         success: false,
         errorMessage: 'Identifiant de mission manquant.',
-      );
+      ));
     }
 
+    final key = 'gowash:$bookingId';
+    final existing = _inFlightAccepts[key];
+    if (existing != null) return existing;
+
+    final future = _acceptGoWashInternal(bookingId, data);
+    _inFlightAccepts[key] = future;
+    return future.whenComplete(() => _inFlightAccepts.remove(key));
+  }
+
+  Future<MissionAcceptResult> _acceptGoWashInternal(
+    String bookingId,
+    Map<String, dynamic> data,
+  ) async {
     try {
       final res = await _api.patch(
         '/api/v1/gowash/booking/$bookingId/status',
@@ -329,16 +354,29 @@ class MissionRepository {
     } catch (_) {}
   }
 
-  /// Atomically accepts a GoEat delivery (`409` if another driver won).
-  Future<MissionAcceptResult> acceptGoEat(Map<String, dynamic> data) async {
+  /// Atomically accepts a GoEat delivery (single-flight per ID; `409` if claimed).
+  Future<MissionAcceptResult> acceptGoEat(Map<String, dynamic> data) {
     final orderId = data['orderId']?.toString() ?? '';
     if (orderId.isEmpty) {
-      return const MissionAcceptResult(
+      return Future.value(const MissionAcceptResult(
         success: false,
         errorMessage: 'Identifiant de commande manquant.',
-      );
+      ));
     }
 
+    final key = 'goeat:$orderId';
+    final existing = _inFlightAccepts[key];
+    if (existing != null) return existing;
+
+    final future = _acceptGoEatInternal(orderId, data);
+    _inFlightAccepts[key] = future;
+    return future.whenComplete(() => _inFlightAccepts.remove(key));
+  }
+
+  Future<MissionAcceptResult> _acceptGoEatInternal(
+    String orderId,
+    Map<String, dynamic> data,
+  ) async {
     try {
       final res = await _api.post(
         '/api/goeat/driver/accept/$orderId',

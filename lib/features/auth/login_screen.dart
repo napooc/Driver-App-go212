@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'package:driver_app/core/constants/app_colors.dart';
 import 'package:driver_app/core/repositories/auth_repository.dart';
-import 'package:driver_app/core/services/driver_socket_service.dart';
+import 'package:driver_app/core/state/driver_duty_coordinator.dart';
 import 'package:driver_app/features/navigation/main_shell.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -76,8 +76,8 @@ class _LoginScreenState extends State<LoginScreen>
 
       if (!mounted) return;
       if (result.success && result.profile != null) {
-        await DriverSocketService.instance.requestLocationPermission();
-        await DriverSocketService.instance.connectDashboard(result.profile!.id);
+        await DriverDutyCoordinator.instance
+            .activateOnlineDuty(result.profile!.id);
 
         if (!mounted) return;
         Navigator.of(context).pushReplacement(PageRouteBuilder(

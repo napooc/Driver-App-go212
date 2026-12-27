@@ -1,12 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
-import 'package:driver_app/core/config/app_config.dart';
 import 'package:driver_app/core/data/driver_store.dart';
 import 'package:driver_app/core/domain/jwt_decoder.dart';
 import 'package:driver_app/core/network/driver_api_client.dart';
 import 'package:driver_app/core/repositories/auth_repository.dart';
 import 'package:driver_app/core/repositories/mission_repository.dart';
 import 'package:driver_app/core/services/app_storage.dart';
+import 'package:driver_app/core/services/background_location_service.dart';
+import 'package:driver_app/core/services/driver_location_tracker.dart';
 import 'package:driver_app/core/services/driver_socket_service.dart';
 import 'package:driver_app/core/state/mission_offer_coordinator.dart';
 import 'package:driver_app/core/theme/app_theme.dart';
@@ -18,13 +19,9 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_background_service/flutter_background_service.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:http/http.dart' as http;
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:socket_io_client/socket_io_client.dart' as io;
-import 'package:workmanager/workmanager.dart';
 
 /// Root navigator key — shows modals on ANY screen.
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
@@ -41,9 +38,28 @@ RemoteMessage? _pendingFcmMessage;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // FCM BACKGROUND HANDLER (app killed + FCM data message arrives)
+// Enforces active driver auth, on-duty status, and driverId isolation.
 // ─────────────────────────────────────────────────────────────────────────────
 @pragma('vm:entry-point')
 Future<void> _firebaseBackgroundHandler(RemoteMessage message) async {
+  final duty = await AppStorage.instance.read(key: AppStorage.keyDutyOnline);
+  if (duty == 'false') return;
+
+  final accessToken = await AppStorage.getToken();
+  if (accessToken == null || accessToken.isEmpty) return;
+
+  final claims = JwtDecoder.parseClaims(accessToken);
+  if (claims == null || claims.subject.isEmpty || claims.role != 'driver') {
+    return;
+  }
+
+  final payloadTarget =
+      (message.data['driverId'] ?? message.data['targetDriverId'])?.toString() ??
+          '';
+  if (payloadTarget.isNotEmpty && payloadTarget != claims.subject) {
+    return;
+  }
+
   await Firebase.initializeApp();
   final title = message.data['title']?.toString() ?? 'GO212 Driver';
   final body =
@@ -53,6 +69,11 @@ Future<void> _firebaseBackgroundHandler(RemoteMessage message) async {
   final plugin = FlutterLocalNotificationsPlugin();
   const androidInit = AndroidInitializationSettings('ic_notification');
   await plugin.initialize(const InitializationSettings(android: androidInit));
+
+  final taggedPayload = <String, dynamic>{
+    ...message.data,
+    'driverId': claims.subject,
+  };
 
   await plugin.show(
     DateTime.now().millisecondsSinceEpoch % 2147483647,
@@ -73,117 +94,8 @@ Future<void> _firebaseBackgroundHandler(RemoteMessage message) async {
         playSound: true,
       ),
     ),
-    payload: jsonEncode(message.data),
+    payload: jsonEncode(taggedPayload),
   );
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// WORKMANAGER BACKGROUND TASK (runs every 15 min when app is killed)
-// ─────────────────────────────────────────────────────────────────────────────
-@pragma('vm:entry-point')
-void callbackDispatcher() {
-  Workmanager().executeTask((taskName, inputData) async {
-    try {
-      const androidSettings = AndroidInitializationSettings('ic_notification');
-      final plugin = FlutterLocalNotificationsPlugin();
-      await plugin.initialize(
-        const InitializationSettings(android: androidSettings),
-      );
-
-      final token = await AppStorage.getToken();
-      if (token == null || token.isEmpty) return true;
-
-      final shownRaw =
-          await AppStorage.instance.read(key: AppStorage.keyShownBookingIds) ??
-              '';
-      final shownList = shownRaw
-          .split(',')
-          .where((id) => id.isNotEmpty)
-          .toList();
-      final shownIds = shownList.toSet();
-
-      final res = await http
-          .get(
-            Uri.parse('${AppConfig.baseUrl}/api/v1/gowash/driver/bookings/active'),
-            headers: {'Authorization': 'Bearer $token'},
-          )
-          .timeout(const Duration(seconds: 10));
-
-      if (res.statusCode != 200) return true;
-
-      final body = jsonDecode(res.body);
-      final bookings = (body is Map && body['data'] is List)
-          ? body['data'] as List
-          : const [];
-
-      for (final raw in bookings) {
-        if (raw is! Map) continue;
-        final bookingId = raw['id']?.toString() ?? '';
-        final status = raw['status']?.toString() ?? '';
-        if (bookingId.isEmpty) continue;
-        if (shownIds.contains(bookingId)) continue;
-        if (!['pending', 'accepted'].contains(status)) continue;
-
-        final pack = raw['pack_name']?.toString() ?? 'GoWash';
-        final price = (raw['price'] as num?)?.toStringAsFixed(0) ?? '0';
-        final veh = raw['vehicle_type']?.toString() ?? 'Véhicule';
-
-        final payloadMap = <String, dynamic>{
-          'type': 'booking_assigned',
-          'bookingId': bookingId,
-          'pack_name': raw['pack_name'],
-          'vehicle_type': raw['vehicle_type'],
-          'brand_name': raw['brand_name'],
-          'price': raw['price'],
-          'client_name': raw['client_name'],
-          'client_phone': raw['client_phone'],
-          'selected_date': raw['selected_date'],
-          'selected_time': raw['selected_time'],
-          if (raw['offerExpiresAt'] != null)
-            'offerExpiresAt': raw['offerExpiresAt'],
-          if (raw['offer_expires_at'] != null)
-            'offer_expires_at': raw['offer_expires_at'],
-          if (raw['expiresAt'] != null) 'expiresAt': raw['expiresAt'],
-          if (raw['expires_at'] != null) 'expires_at': raw['expires_at'],
-        };
-
-        await plugin.show(
-          bookingId.hashCode,
-          'GO212 — Nouvelle commande $price DH',
-          'Pack $pack · $veh · Ouvrez l\'app pour confirmer',
-          const NotificationDetails(
-            android: AndroidNotificationDetails(
-              'go212_bookings',
-              'Commandes GO212',
-              channelDescription: 'Nouvelles commandes assignées',
-              icon: 'ic_notification',
-              largeIcon: DrawableResourceAndroidBitmap('go212_splash'),
-              color: Color(0xFF007832),
-              importance: Importance.max,
-              priority: Priority.high,
-              fullScreenIntent: true,
-              playSound: true,
-              enableVibration: true,
-            ),
-          ),
-          payload: jsonEncode(payloadMap),
-        );
-
-        shownIds.add(bookingId);
-        shownList.add(bookingId);
-      }
-
-      // Cap persisted dedup history to the most recent 100 bookings.
-      final capped = shownList.length > 100
-          ? shownList.sublist(shownList.length - 100)
-          : shownList;
-      await AppStorage.instance.write(
-        key: AppStorage.keyShownBookingIds,
-        value: capped.join(','),
-      );
-    } catch (_) {}
-    return true;
-  });
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -301,10 +213,22 @@ void _showErrorSnack(String msg) {
 // ─────────────────────────────────────────────────────────────────────────────
 // MODALS (wired to MissionOfferCoordinator + MissionRepository)
 // ─────────────────────────────────────────────────────────────────────────────
+bool _isAuthenticatedAndOnlineForPayload(Map<String, dynamic> data) {
+  final currentDriverId = DriverStore.instance.driverId ?? '';
+  if (currentDriverId.isEmpty || !DriverStore.instance.isOnline) return false;
+  final target =
+      (data['driverId'] ?? data['targetDriverId'])?.toString().trim() ?? '';
+  if (target.isNotEmpty && target != currentDriverId) return false;
+  return true;
+}
+
 void _showGoEatModal(Map<String, dynamic> data) {
   final nav = navigatorKey.currentState;
   final orderId = data['orderId']?.toString() ?? '';
   if (nav == null || orderId.isEmpty) return;
+  if (!_isAuthenticatedAndOnlineForPayload(data)) return;
+  if (MissionOfferCoordinator.instance.isOfferActive('goeat', orderId)) return;
+  if (MissionOfferCoordinator.instance.isGoEatAccepted(orderId)) return;
 
   final route = PageRouteBuilder<void>(
     opaque: false,
@@ -367,6 +291,7 @@ Future<void> _doAcceptGoEat(Map<String, dynamic> data) async {
   }
 
   final mission = result.mission!;
+  MissionOfferCoordinator.instance.markGoEatAccepted(orderId);
   DriverStore.instance.addMission(mission);
   navigatorKey.currentState?.push(
     MaterialPageRoute(builder: (_) => MissionTrackingScreen(mission: mission)),
@@ -377,6 +302,11 @@ void _showBookingModal(Map<String, dynamic> data) {
   final nav = navigatorKey.currentState;
   final bookingId = data['bookingId']?.toString() ?? '';
   if (nav == null || bookingId.isEmpty) return;
+  if (!_isAuthenticatedAndOnlineForPayload(data)) return;
+  if (MissionOfferCoordinator.instance.isOfferActive('gowash', bookingId)) {
+    return;
+  }
+  if (MissionOfferCoordinator.instance.isGoWashAccepted(bookingId)) return;
 
   final route = PageRouteBuilder<void>(
     opaque: false,
@@ -438,193 +368,13 @@ Future<void> _doAccept(Map<String, dynamic> data) async {
   }
 
   final mission = result.mission!;
-  MissionOfferCoordinator.instance.markGoWashShown(bookingId);
+  MissionOfferCoordinator.instance.markGoWashAccepted(bookingId);
   DriverStore.instance.addMission(mission);
   DriverSocketService.instance.sendStatus(bookingId, 'accepted');
 
   navigatorKey.currentState?.push(
     MaterialPageRoute(builder: (_) => MissionTrackingScreen(mission: mission)),
   );
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// FOREGROUND SERVICE (background socket notifications)
-// ─────────────────────────────────────────────────────────────────────────────
-Future<void> initializeService() async {
-  final service = FlutterBackgroundService();
-
-  const AndroidNotificationChannel channel = AndroidNotificationChannel(
-    'go212_foreground',
-    'Service en arrière-plan',
-    description: 'Maintient la connexion pour recevoir les commandes',
-    importance: Importance.low,
-  );
-
-  final plugin = FlutterLocalNotificationsPlugin();
-  await plugin
-      .resolvePlatformSpecificImplementation<
-          AndroidFlutterLocalNotificationsPlugin>()
-      ?.createNotificationChannel(channel);
-
-  await service.configure(
-    androidConfiguration: AndroidConfiguration(
-      onStart: onStart,
-      autoStart: true,
-      isForegroundMode: true,
-      notificationChannelId: 'go212_foreground',
-      initialNotificationTitle: 'GO212 Driver',
-      initialNotificationContent: 'En ligne — Prêt pour les commandes',
-      foregroundServiceNotificationId: 888,
-      foregroundServiceTypes: [AndroidForegroundType.dataSync],
-    ),
-    iosConfiguration: IosConfiguration(
-      autoStart: true,
-      onForeground: onStart,
-    ),
-  );
-}
-
-@pragma('vm:entry-point')
-void onStart(ServiceInstance service) async {
-  io.Socket? bgSocket;
-  // Register stopService BEFORE checking auth token so logout always stops cleanly.
-  service.on('stopService').listen((_) {
-    bgSocket?.disconnect();
-    bgSocket?.dispose();
-    bgSocket = null;
-    service.stopSelf();
-  });
-
-  final bgNotif = FlutterLocalNotificationsPlugin();
-  const androidInit = AndroidInitializationSettings('ic_notification');
-  await bgNotif.initialize(const InitializationSettings(android: androidInit));
-
-  final androidPlugin = bgNotif.resolvePlatformSpecificImplementation<
-      AndroidFlutterLocalNotificationsPlugin>();
-  await androidPlugin?.createNotificationChannel(
-    const AndroidNotificationChannel(
-      'go212_bookings',
-      'Commandes GO212',
-      description: 'Nouvelles commandes assignées au chauffeur',
-      importance: Importance.max,
-    ),
-  );
-  await androidPlugin?.createNotificationChannel(
-    const AndroidNotificationChannel(
-      'driver_missions',
-      'Livraisons GoEat',
-      description: 'Nouvelles livraisons GoEat disponibles',
-      importance: Importance.max,
-    ),
-  );
-
-  if (service is AndroidServiceInstance) {
-    service.on('setAsForeground').listen((_) {
-      service.setAsForegroundService();
-    });
-    service.on('setAsBackground').listen((_) {
-      service.setAsBackgroundService();
-    });
-  }
-
-  try {
-    final token = await AppStorage.getToken();
-    if (token == null || token.isEmpty) return;
-
-    final claims = JwtDecoder.parseClaims(token);
-    final driverId = claims?.subject ?? '';
-    if (driverId.isEmpty) return;
-
-    bgSocket = io.io(
-      AppConfig.socketUrl,
-      io.OptionBuilder()
-          .setTransports(['websocket', 'polling'])
-          .setPath('/socket.io/')
-          .setAuth({'token': 'Bearer $token'})
-          .build(),
-    );
-
-    bgSocket!.onConnect((_) {
-      bgSocket?.emit('join_driver', {'driverId': driverId});
-    });
-
-    bgSocket!.on('booking_assigned', (data) async {
-      try {
-        final bookingMap = Map<String, dynamic>.from(data as Map);
-        final pack = bookingMap['pack_name']?.toString() ?? 'GoWash';
-        final price = double.tryParse(bookingMap['price']?.toString() ?? '0')
-                ?.toStringAsFixed(0) ??
-            '0';
-        final veh = bookingMap['vehicle_type']?.toString() ?? 'Véhicule';
-
-        await bgNotif.show(
-          DateTime.now().millisecondsSinceEpoch % 2147483647,
-          'GO212 — Nouvelle commande $price DH',
-          'Pack $pack · $veh · Confirmer maintenant',
-          const NotificationDetails(
-            android: AndroidNotificationDetails(
-              'go212_bookings',
-              'Commandes GO212',
-              channelDescription: 'Nouvelles commandes assignées',
-              icon: 'ic_notification',
-              largeIcon: DrawableResourceAndroidBitmap('go212_splash'),
-              color: Color(0xFF007832),
-              importance: Importance.max,
-              priority: Priority.high,
-              fullScreenIntent: true,
-              playSound: true,
-              enableVibration: true,
-            ),
-          ),
-          payload: jsonEncode(bookingMap),
-        );
-      } catch (e) {
-        debugPrint('Background booking notification error: $e');
-      }
-    });
-
-    bgSocket!.on('goeat_delivery_request', (data) async {
-      try {
-        final orderData = Map<String, dynamic>.from(data as Map);
-        final orderId = orderData['orderId']?.toString() ?? '';
-        final restName = orderData['restaurantName']?.toString() ?? 'Restaurant';
-        final delivAddr =
-            orderData['deliveryAddress']?.toString() ?? 'Livraison';
-        final total = orderData['total']?.toString() ?? '0';
-
-        await bgNotif.show(
-          orderId.isEmpty
-              ? DateTime.now().millisecondsSinceEpoch % 2147483647
-              : orderId.hashCode,
-          '🛵 GO212 GoEat — $total DH',
-          '$restName → $delivAddr',
-          const NotificationDetails(
-            android: AndroidNotificationDetails(
-              'driver_missions',
-              'Livraisons GoEat',
-              channelDescription: 'Nouvelles livraisons GoEat disponibles',
-              icon: 'ic_notification',
-              largeIcon: DrawableResourceAndroidBitmap('go212_splash'),
-              color: Color(0xFFE65100),
-              importance: Importance.max,
-              priority: Priority.high,
-              fullScreenIntent: true,
-              playSound: true,
-              enableVibration: true,
-              ticker: 'Livraison GoEat disponible',
-            ),
-          ),
-          payload: jsonEncode({'type': 'goeat', ...orderData}),
-        );
-      } catch (e) {
-        debugPrint('GoEat background notification error: $e');
-      }
-    });
-
-    bgSocket!.connect();
-  } catch (e) {
-    debugPrint('Background service error: $e');
-  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -644,13 +394,21 @@ Future<String?> _readFcmTokenSafe() async {
   }
 }
 
-Future<void> _stopBackgroundWork() async {
+Future<void> _deleteFcmTokenSafe() async {
   try {
-    FlutterBackgroundService().invoke('stopService');
+    await FirebaseMessaging.instance.deleteToken();
   } catch (_) {}
+}
+
+Future<void> _clearAllLocalNotifications() async {
   try {
-    await Workmanager().cancelAll();
+    await _notifPlugin.cancelAll();
   } catch (_) {}
+}
+
+void _clearPendingNotificationState() {
+  _pendingNotificationData = null;
+  _pendingFcmMessage = null;
 }
 
 bool _sessionExpiryRedirectInFlight = false;
@@ -676,27 +434,48 @@ void main() async {
     [DeviceOrientation.portraitUp, DeviceOrientation.portraitDown],
   );
 
-  // Wire UI-agnostic platform hooks before app startup.
+  // Wire UI-agnostic platform hooks & single GPS emitter before app startup.
   AuthRepository.instance.configurePlatformHooks(
     readFcmToken: _readFcmTokenSafe,
-    stopBackgroundWork: _stopBackgroundWork,
+    deleteFcmDeviceToken: _deleteFcmTokenSafe,
+    stopBackgroundWork: BackgroundLocationService.instance.stop,
+    stopLocationTracking: DriverLocationTracker.instance.resetForLogout,
+    clearLocalNotifications: _clearAllLocalNotifications,
+    clearPendingOffers: _clearPendingNotificationState,
   );
   DriverApiClient.instance.onSessionExpired = _handleSessionExpired;
+  DriverLocationTracker.instance.onDriverLocation = ({
+    required double lat,
+    required double lng,
+    required double heading,
+    required double speed,
+    required DateTime timestamp,
+  }) =>
+      DriverSocketService.instance.emitDriverLocation(
+        lat: lat,
+        lng: lng,
+        heading: heading,
+        speed: speed,
+        timestamp: timestamp,
+      );
+  DriverLocationTracker.instance.onMissionLocation = ({
+    required String missionId,
+    required double lat,
+    required double lng,
+    required double heading,
+  }) =>
+      DriverSocketService.instance.emitMissionLocation(
+        bookingId: missionId,
+        lat: lat,
+        lng: lng,
+        heading: heading,
+      );
 
   await Firebase.initializeApp();
   FirebaseMessaging.onBackgroundMessage(_firebaseBackgroundHandler);
 
   await _initNotifications();
-  await initializeService();
-
-  await Workmanager().initialize(callbackDispatcher, isInDebugMode: false);
-  await Workmanager().registerPeriodicTask(
-    'go212-booking-check',
-    'checkNewBookings',
-    frequency: const Duration(minutes: 15),
-    constraints: Constraints(networkType: NetworkType.connected),
-    existingWorkPolicy: ExistingWorkPolicy.keep,
-  );
+  await BackgroundLocationService.initialize();
 
   DriverSocketService.onBookingAssignedGlobal = (data) {
     HapticFeedback.heavyImpact();
@@ -748,11 +527,14 @@ void main() async {
 }
 
 void _handleFcmMessage(RemoteMessage message) {
-  final type = message.data['type']?.toString() ?? '';
+  final data = Map<String, dynamic>.from(message.data);
+  if (!_isAuthenticatedAndOnlineForPayload(data)) return;
+
+  final type = data['type']?.toString() ?? '';
   if (type == 'GOEAT_DELIVERY_REQUEST') {
-    final data = Map<String, dynamic>.from(message.data);
     final orderId = data['orderId']?.toString() ?? '';
     if (orderId.isEmpty) return;
+    if (MissionOfferCoordinator.instance.isGoEatAccepted(orderId)) return;
     if (!MissionOfferCoordinator.instance.markGoEatShown(orderId)) return;
     HapticFeedback.heavyImpact();
     final nav = navigatorKey.currentState;
@@ -764,9 +546,9 @@ void _handleFcmMessage(RemoteMessage message) {
       );
     }
   } else if (type == 'booking_assigned') {
-    final data = Map<String, dynamic>.from(message.data);
     final bookingId = data['bookingId']?.toString() ?? '';
     if (bookingId.isEmpty) return;
+    if (MissionOfferCoordinator.instance.isGoWashAccepted(bookingId)) return;
     if (!MissionOfferCoordinator.instance.markGoWashShown(bookingId)) return;
     HapticFeedback.heavyImpact();
     final nav = navigatorKey.currentState;
@@ -826,9 +608,25 @@ class _Go212DriverAppState extends State<Go212DriverApp>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    final isAuthedOnline =
+        (DriverStore.instance.driverId?.isNotEmpty ?? false) &&
+            DriverStore.instance.isOnline;
+
     if (state == AppLifecycleState.resumed) {
-      DriverSocketService.instance.checkPendingBookings();
-      DriverSocketService.instance.checkPendingGoEatOrders();
+      BackgroundLocationService.instance.setAppInForeground(true);
+      if (isAuthedOnline) {
+        unawaited(DriverSocketService.instance.ensureConnected());
+        unawaited(DriverLocationTracker.instance.startForegroundTracking());
+        unawaited(
+          BackgroundLocationService.instance
+              .startIfAuthorizedAndPermitted(appInForeground: true),
+        );
+      }
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      if (isAuthedOnline) {
+        BackgroundLocationService.instance.setAppInForeground(false);
+      }
     }
   }
 

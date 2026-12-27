@@ -10,26 +10,37 @@ import 'package:driver_app/core/services/geocoding_service.dart';
 import 'package:driver_app/core/state/mission_offer_coordinator.dart';
 import 'package:flutter/foundation.dart';
 
-/// UI-agnostic authentication, session restore, FCM binding, and logout service.
+/// UI-agnostic authentication, session restore, FCM binding, account isolation,
+/// and logout service.
 class AuthRepository {
   AuthRepository({
     DriverApiClient? apiClient,
     TokenStorage? tokenStorage,
     DriverStore? driverStore,
+    MissionOfferCoordinator? offerCoordinator,
     VoidCallback? disconnectSocket,
     VoidCallback? clearGeocodingCache,
     Future<String?> Function()? readFcmToken,
+    Future<void> Function()? deleteFcmDeviceToken,
     Future<void> Function()? stopBackgroundWork,
+    Future<void> Function()? stopLocationTracking,
+    Future<void> Function()? clearLocalNotifications,
+    VoidCallback? clearPendingOffers,
     DateTime Function()? now,
   })  : _api = apiClient ?? DriverApiClient.instance,
         _storage = tokenStorage ?? AppStorage.tokens,
         _store = driverStore ?? DriverStore.instance,
+        _offers = offerCoordinator ?? MissionOfferCoordinator.instance,
         _disconnectSocket =
             disconnectSocket ?? DriverSocketService.instance.disconnect,
         _clearGeocodingCache =
             clearGeocodingCache ?? GeocodingService.instance.clearCache,
         _readFcmToken = readFcmToken,
+        _deleteFcmDeviceToken = deleteFcmDeviceToken,
         _stopBackgroundWork = stopBackgroundWork,
+        _stopLocationTracking = stopLocationTracking,
+        _clearLocalNotifications = clearLocalNotifications,
+        _clearPendingOffers = clearPendingOffers,
         _now = now ?? DateTime.now;
 
   static final AuthRepository instance = AuthRepository();
@@ -37,19 +48,61 @@ class AuthRepository {
   final DriverApiClient _api;
   final TokenStorage _storage;
   final DriverStore _store;
+  final MissionOfferCoordinator _offers;
   final VoidCallback _disconnectSocket;
   final VoidCallback _clearGeocodingCache;
   Future<String?> Function()? _readFcmToken;
+  Future<void> Function()? _deleteFcmDeviceToken;
   Future<void> Function()? _stopBackgroundWork;
+  Future<void> Function()? _stopLocationTracking;
+  Future<void> Function()? _clearLocalNotifications;
+  VoidCallback? _clearPendingOffers;
   final DateTime Function() _now;
 
   /// Platform hooks registered once at app startup (keeps repository UI-free).
   void configurePlatformHooks({
     Future<String?> Function()? readFcmToken,
+    Future<void> Function()? deleteFcmDeviceToken,
     Future<void> Function()? stopBackgroundWork,
+    Future<void> Function()? stopLocationTracking,
+    Future<void> Function()? clearLocalNotifications,
+    VoidCallback? clearPendingOffers,
   }) {
     _readFcmToken = readFcmToken;
+    _deleteFcmDeviceToken = deleteFcmDeviceToken;
     _stopBackgroundWork = stopBackgroundWork;
+    _stopLocationTracking = stopLocationTracking;
+    _clearLocalNotifications = clearLocalNotifications;
+    _clearPendingOffers = clearPendingOffers;
+  }
+
+  Future<void> _resetLocalDriverState() async {
+    _api.invalidateSession();
+
+    try {
+      await _stopBackgroundWork?.call();
+    } catch (_) {}
+
+    try {
+      await _stopLocationTracking?.call();
+    } catch (_) {}
+
+    _disconnectSocket();
+    _clearGeocodingCache();
+    _offers.dismissActiveOffer();
+    _offers.clearAll();
+    _clearPendingOffers?.call();
+
+    try {
+      await _clearLocalNotifications?.call();
+    } catch (_) {}
+
+    _store.clear();
+
+    await _storage.delete(AppStorage.keyShownBookingIds);
+    await _storage.delete(AppStorage.keyDutyOnline);
+    await _storage.delete(AppStorage.keyActiveDriverId);
+    await _storage.delete(AppStorage.keySavedPass);
   }
 
   /// Loads only the remembered phone number (never reads or fills a password).
@@ -66,7 +119,8 @@ class AuthRepository {
     }
   }
 
-  /// Authenticates driver credentials and stores tokens securely.
+  /// Authenticates driver credentials, wipes any previous driver's local state,
+  /// and persists tokens securely.
   ///
   /// Never writes plaintext passwords to storage.
   Future<AuthLoginResult> login({
@@ -101,13 +155,26 @@ class AuthRepository {
           );
         }
 
+        final user = data['user'] is Map ? data['user'] as Map : const {};
+        final profile = DriverProfile(
+          id: user['id']?.toString() ?? '',
+          name: user['name']?.toString() ?? 'Driver GO212',
+          phone: user['phone']?.toString() ?? phone.trim(),
+          email: user['email']?.toString(),
+        );
+
+        // Full isolation wipe BEFORE installing the newly authenticated driver.
+        await _resetLocalDriverState();
+
         await _storage.saveTokens(
           accessToken: accessToken,
           refreshToken: refreshToken,
         );
+        if (profile.id.isNotEmpty) {
+          await _storage.write(AppStorage.keyActiveDriverId, profile.id);
+        }
+        await _storage.write(AppStorage.keyDutyOnline, 'true');
 
-        // Always scrub any legacy plaintext password from previous app builds.
-        await _storage.delete(AppStorage.keySavedPass);
         if (rememberPhone) {
           await _storage.write(AppStorage.keySavedPhone, phone.trim());
           await _storage.write(AppStorage.keySavedRemember, 'true');
@@ -116,19 +183,13 @@ class AuthRepository {
           await _storage.write(AppStorage.keySavedRemember, 'false');
         }
 
-        final user = data['user'] is Map ? data['user'] as Map : const {};
-        final profile = DriverProfile(
-          id: user['id']?.toString() ?? '',
-          name: user['name']?.toString() ?? 'Driver GO212',
-          phone: user['phone']?.toString() ?? phone.trim(),
-          email: user['email']?.toString(),
-        );
         _store.setDriverInfo(
           id: profile.id,
           name: profile.name,
           phone: profile.phone,
           email: profile.email,
         );
+        _store.setOnline(true);
 
         // Bind FCM token to this newly authenticated driver (non-blocking).
         unawaited(registerCurrentFcmToken());
@@ -154,8 +215,8 @@ class AuthRepository {
 
   /// Restores an existing driver session on cold start.
   ///
-  /// Retries Android Keystore reads up to 3 times on first boot unlock and
-  /// never logs out a driver on transient offline/5xx errors.
+  /// Enforces per-driver state isolation when [AppStorage.keyActiveDriverId]
+  /// differs from the restored JWT subject, and syncs persisted duty status.
   Future<SessionRestoreOutcome> restoreSession() async {
     try {
       String? token;
@@ -204,11 +265,23 @@ class AuthRepository {
           activeToken != null ? JwtDecoder.parseClaims(activeToken) : claims;
       final resolved = activeClaims ?? claims;
 
+      final savedActiveId = await _storage.read(AppStorage.keyActiveDriverId);
+      if (savedActiveId != null &&
+          savedActiveId.isNotEmpty &&
+          savedActiveId != resolved.subject) {
+        _offers.clearAll();
+        _store.clear();
+        await _storage.delete(AppStorage.keyShownBookingIds);
+      }
+      await _storage.write(AppStorage.keyActiveDriverId, resolved.subject);
+
+      final savedDuty = await _storage.read(AppStorage.keyDutyOnline);
       _store.setDriverInfo(
         id: resolved.subject,
         name: resolved.name.isNotEmpty ? resolved.name : 'Driver GO212',
         phone: resolved.phone,
       );
+      _store.setOnline(savedDuty != 'false');
 
       return SessionRestoreOutcome.authenticated;
     } catch (_) {
@@ -219,11 +292,13 @@ class AuthRepository {
           if (claims != null &&
               claims.role == 'driver' &&
               claims.subject.isNotEmpty) {
+            final savedDuty = await _storage.read(AppStorage.keyDutyOnline);
             _store.setDriverInfo(
               id: claims.subject,
               name: claims.name.isNotEmpty ? claims.name : 'Driver GO212',
               phone: claims.phone,
             );
+            _store.setOnline(savedDuty != 'false');
             return SessionRestoreOutcome.authenticated;
           }
         }
@@ -281,19 +356,14 @@ class AuthRepository {
     } catch (_) {}
   }
 
-  /// Performs a complete logout: server session revocation, FCM unregister,
-  /// background service stop, socket disconnect, store/cache/token wipe.
+  /// Performs a complete logout: unregisters FCM while JWT is valid, revokes
+  /// backend session, rotates/deletes local FCM token, stops FGS/WorkManager/
+  /// GPS/socket, clears notifications/offers/caches/store/tokens.
   Future<void> logout({bool callBackend = true}) async {
     if (callBackend) {
       final token = await _storage.getAccessToken();
       if (token != null && token.isNotEmpty) {
-        try {
-          await _api.post(
-            '/api/v1/auth/logout',
-            timeout: const Duration(seconds: 5),
-          );
-        } catch (_) {}
-
+        // 1. Unregister FCM BEFORE revoking the backend session.
         final reader = _readFcmToken;
         if (reader != null) {
           try {
@@ -303,21 +373,27 @@ class AuthRepository {
             }
           } catch (_) {}
         }
+
+        // 2. Revoke server-side refresh session.
+        try {
+          await _api.post(
+            '/api/v1/auth/logout',
+            timeout: const Duration(seconds: 5),
+          );
+        } catch (_) {}
       }
     }
 
+    // 3. Best-effort local FCM token deletion so previous driver pushes stop.
     try {
-      await _stopBackgroundWork?.call();
+      await _deleteFcmDeviceToken?.call();
     } catch (_) {}
 
-    _disconnectSocket();
-    _clearGeocodingCache();
-    MissionOfferCoordinator.instance.clearAll();
-    _store.clear();
+    // 4. Stop all active services, invalidate in-flight refresh, wipe local state.
+    await _resetLocalDriverState();
 
+    // 5. Clear stored JWT credentials last.
     await _storage.clearTokens();
-    await _storage.delete(AppStorage.keySavedPass);
-    await _storage.delete(AppStorage.keyShownBookingIds);
   }
 
   static String _friendlyNetworkError(Object e) {

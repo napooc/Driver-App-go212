@@ -1,17 +1,17 @@
-import 'dart:async';
 import 'package:driver_app/core/constants/app_assets.dart';
 import 'package:driver_app/core/constants/app_colors.dart';
 import 'package:driver_app/core/data/driver_store.dart';
 import 'package:driver_app/core/data/models.dart';
 import 'package:driver_app/core/repositories/mission_repository.dart';
+import 'package:driver_app/core/services/driver_location_tracker.dart';
 import 'package:driver_app/core/services/driver_socket_service.dart';
+import 'package:driver_app/core/state/driver_duty_coordinator.dart';
 import 'package:driver_app/core/state/mission_offer_coordinator.dart';
 import 'package:driver_app/core/widgets/map_widget.dart';
 import 'package:driver_app/features/missions/mission_tracking_screen.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
@@ -26,10 +26,9 @@ class _DashboardScreenState extends State<DashboardScreen>
   final _sheetCtrl = DraggableScrollableController();
   final _socket = DriverSocketService.instance;
   final _missionRepo = MissionRepository.instance;
+  final _tracker = DriverLocationTracker.instance;
 
   LatLng? _confirmedPos;
-  StreamSubscription<Position>? _gpsStream;
-  bool _locating = false;
   String? _gpsError;
   GoogleMapController? _mapCtrl;
 
@@ -49,7 +48,16 @@ class _DashboardScreenState extends State<DashboardScreen>
       duration: const Duration(seconds: 2),
     )..repeat(reverse: true);
 
-    _startRealGps();
+    final initialPos = _tracker.currentPosition;
+    if (initialPos != null) {
+      _confirmedPos = LatLng(initialPos.latitude, initialPos.longitude);
+    }
+    _gpsError = _tracker.lastError;
+    _tracker.addListener(_onLocationChanged);
+
+    if (_isOnline) {
+      _startRealGps();
+    }
     _fetchActiveMissions();
 
     DriverStore.instance.addListener(_onStoreChanged);
@@ -76,6 +84,15 @@ class _DashboardScreenState extends State<DashboardScreen>
     if (mounted) setState(() {});
   }
 
+  void _onLocationChanged() {
+    if (!mounted) return;
+    final pos = _tracker.currentPosition;
+    setState(() {
+      _confirmedPos = pos != null ? LatLng(pos.latitude, pos.longitude) : null;
+      _gpsError = _tracker.lastError;
+    });
+  }
+
   Future<void> _fetchActiveMissions() async {
     if (_fetching) return;
     if (mounted) {
@@ -89,15 +106,19 @@ class _DashboardScreenState extends State<DashboardScreen>
     try {
       final goWashSnap = await _missionRepo.fetchActiveGoWashMissions();
       if (mounted) {
-        for (final mission in goWashSnap.activeMissions) {
-          DriverStore.instance.addMission(mission);
-        }
+        DriverStore.instance.syncServiceMissions(
+          ServiceType.goWash,
+          goWashSnap.activeMissions,
+        );
         // Forward fresh pending offers through the single global handler (deduped).
-        for (final offer in goWashSnap.pendingOffers) {
-          final id = offer['bookingId']?.toString() ?? '';
-          if (id.isNotEmpty &&
-              MissionOfferCoordinator.instance.markGoWashShown(id)) {
-            DriverSocketService.onBookingAssignedGlobal?.call(offer);
+        if (_isOnline) {
+          for (final offer in goWashSnap.pendingOffers) {
+            final id = offer['bookingId']?.toString() ?? '';
+            if (id.isNotEmpty &&
+                !MissionOfferCoordinator.instance.isGoWashAccepted(id) &&
+                MissionOfferCoordinator.instance.markGoWashShown(id)) {
+              DriverSocketService.onBookingAssignedGlobal?.call(offer);
+            }
           }
         }
       }
@@ -108,8 +129,11 @@ class _DashboardScreenState extends State<DashboardScreen>
 
     try {
       final activeGoEat = await _missionRepo.fetchActiveGoEatMission();
-      if (mounted && activeGoEat != null) {
-        DriverStore.instance.addMission(activeGoEat);
+      if (mounted) {
+        DriverStore.instance.syncServiceMissions(
+          ServiceType.goEat,
+          activeGoEat == null ? const [] : [activeGoEat],
+        );
       }
     } catch (e) {
       firstError ??= 'Impossible de synchroniser la livraison GoEat active.';
@@ -126,90 +150,58 @@ class _DashboardScreenState extends State<DashboardScreen>
 
   @override
   void dispose() {
+    _socket.onBookingStatusUpdate = null;
+    _tracker.removeListener(_onLocationChanged);
     DriverStore.instance.removeListener(_onStoreChanged);
     _pulseCtrl.dispose();
     _sheetCtrl.dispose();
-    _gpsStream?.cancel();
     super.dispose();
   }
 
   Future<void> _startRealGps({bool recenter = false}) async {
-    if (_locating) return;
-    _locating = true;
-    try {
-      final serviceEnabled = await Geolocator.isLocationServiceEnabled();
-      if (!serviceEnabled) {
-        if (mounted) {
-          setState(() => _gpsError = 'Activez la localisation sur votre téléphone.');
-        }
-        return;
+    if (!_isOnline) {
+      if (!recenter) return;
+      final pos = await _tracker.fetchOneShotPositionForMap();
+      if (pos != null && mounted && _mapCtrl != null) {
+        await _mapCtrl!.animateCamera(
+          CameraUpdate.newLatLngZoom(LatLng(pos.latitude, pos.longitude), 15.0),
+        );
       }
+      return;
+    }
 
-      final ok = await _socket.requestLocationPermission();
-      if (!ok) {
-        if (mounted) {
-          setState(() => _gpsError = 'Autorisez la localisation pour utiliser la carte.');
-        }
-        return;
-      }
-
-      if (mounted) setState(() => _gpsError = null);
-
-      final pos = await Geolocator.getCurrentPosition(
-        desiredAccuracy: LocationAccuracy.high,
-        timeLimit: const Duration(seconds: 15),
+    await _tracker.startForegroundTracking(forceInitialFix: recenter);
+    if (recenter && mounted && _confirmedPos != null && _mapCtrl != null) {
+      await _mapCtrl!.animateCamera(
+        CameraUpdate.newLatLngZoom(_confirmedPos!, 15.0),
       );
-      if (!mounted) return;
-
-      final latLng = LatLng(pos.latitude, pos.longitude);
-      final unchanged = _confirmedPos == latLng;
-      setState(() {
-        _confirmedPos = latLng;
-        _gpsError = null;
-      });
-      if (recenter && unchanged && _mapCtrl != null) {
-        await _mapCtrl!.animateCamera(CameraUpdate.newLatLngZoom(latLng, 15.0));
-      }
-
-      // Guard against duplicate streams on retry.
-      // Note: driver_location broadcasting is owned solely by DriverSocketService;
-      // we intentionally do NOT call sendDriverLocation(_driverId, ...) here.
-      _gpsStream ??= Geolocator.getPositionStream(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          distanceFilter: 5,
-        ),
-      ).listen(
-        (p) {
-          if (!mounted) return;
-          setState(() {
-            _confirmedPos = LatLng(p.latitude, p.longitude);
-            _gpsError = null;
-          });
-        },
-        onError: (_) {
-          _gpsStream = null;
-          if (mounted) {
-            setState(() => _gpsError = 'Signal GPS interrompu.');
-          }
-        },
-        onDone: () {
-          _gpsStream = null;
-        },
-        cancelOnError: true,
-      );
-    } catch (e) {
-      if (kDebugMode) debugPrint('Dashboard GPS error: $e');
-      if (mounted) {
-        setState(() => _gpsError = 'Position GPS temporairement indisponible.');
-      }
-    } finally {
-      _locating = false;
     }
   }
 
-  void _toggleOnline() {
-    DriverStore.instance.setOnline(!_isOnline);
+  Future<void> _toggleOnline() async {
+    if (_isOnline) {
+      final ok = await DriverDutyCoordinator.instance.goOffline();
+      if (!ok && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text(
+              'Terminez votre mission en cours avant de passer hors ligne.',
+            ),
+            backgroundColor: Colors.orange.shade800,
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+        );
+      }
+      return;
+    }
+
+    final driverId = DriverStore.instance.driverId ?? '';
+    if (driverId.isEmpty) return;
+    await DriverDutyCoordinator.instance.activateOnlineDuty(driverId);
+    await _fetchActiveMissions();
   }
 
   @override
@@ -618,7 +610,7 @@ class _DashboardScreenState extends State<DashboardScreen>
               ),
             )
           else
-            _OfflineBanner(onGoOnline: () => DriverStore.instance.setOnline(true)),
+            _OfflineBanner(onGoOnline: _toggleOnline),
         ]),
       ),
     );

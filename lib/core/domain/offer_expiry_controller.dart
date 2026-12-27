@@ -4,8 +4,12 @@ import 'package:flutter/foundation.dart';
 /// Wall-clock mission offer expiry controller decoupled from Flutter animations
 /// and presentation widgets.
 ///
-/// Guarantees a single terminal decision per offer, immune to Android
-/// "Remove animations" (`disableAnimations`) and background clock drift.
+/// Resolution priority (immune to Android `disableAnimations` and device clock drift):
+/// 1. Explicit absolute deadline (`offerExpiresAt`, `offer_expires_at`, `expiresAt`,
+///    `expires_at`), clock-skew adjusted whenever `serverNow` / `serverTime` is provided.
+/// 2. Explicit server TTL / remaining seconds (`remainingSeconds`, `offerTtlSeconds`,
+///    `timeoutSeconds`).
+/// 3. Fallback [defaultDuration] (30s).
 class OfferExpiryController extends ChangeNotifier {
   OfferExpiryController({
     required Map<String, dynamic> data,
@@ -14,8 +18,25 @@ class OfferExpiryController extends ChangeNotifier {
     this.defaultDuration = const Duration(seconds: 30),
     DateTime Function()? now,
   }) : _now = now ?? DateTime.now {
-    final start = _now();
-    deadline = parseServerDeadline(data) ?? start.add(defaultDuration);
+    final start = _now().toUtc();
+    final rawDeadline = parseServerDeadline(data);
+    final serverNow = parseServerNow(data);
+    final serverTtl = parseServerTtlSeconds(data);
+
+    if (rawDeadline != null) {
+      if (serverNow != null) {
+        final skew = serverNow.toUtc().difference(start);
+        deadline = rawDeadline.toUtc().subtract(skew);
+      } else {
+        deadline = rawDeadline.toUtc();
+      }
+    } else if (serverTtl != null) {
+      deadline =
+          serverTtl <= 0 ? start : start.add(Duration(seconds: serverTtl));
+    } else {
+      deadline = start.add(defaultDuration);
+    }
+
     final initial = _ceilSeconds(deadline.difference(start));
     _remainingSeconds = initial;
     totalSeconds = initial > 0 ? initial : 1;
@@ -49,6 +70,20 @@ class OfferExpiryController extends ChangeNotifier {
     caseSensitive: false,
   );
 
+  static DateTime? _parseTimestampValue(dynamic value) {
+    if (value is DateTime) return value.toUtc();
+    final text = value?.toString().trim() ?? '';
+    if (text.isEmpty) return null;
+    if (_epochPattern.hasMatch(text)) {
+      final ms = int.parse(text) * (text.length == 10 ? 1000 : 1);
+      return DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
+    }
+    if (_isoWithTzPattern.hasMatch(text)) {
+      return DateTime.tryParse(text)?.toUtc();
+    }
+    return null;
+  }
+
   /// Extracts an unambiguous absolute deadline from known backend keys.
   static DateTime? parseServerDeadline(Map<String, dynamic> data) {
     for (final key in const [
@@ -57,18 +92,42 @@ class OfferExpiryController extends ChangeNotifier {
       'expiresAt',
       'expires_at',
     ]) {
+      final parsed = _parseTimestampValue(data[key]);
+      if (parsed != null) return parsed;
+    }
+    return null;
+  }
+
+  /// Extracts server reference clock timestamp for device clock-skew correction.
+  static DateTime? parseServerNow(Map<String, dynamic> data) {
+    for (final key in const [
+      'serverNow',
+      'server_now',
+      'serverTime',
+      'server_time',
+    ]) {
+      final parsed = _parseTimestampValue(data[key]);
+      if (parsed != null) return parsed;
+    }
+    return null;
+  }
+
+  /// Extracts an explicit server-provided TTL / remaining duration in seconds.
+  static int? parseServerTtlSeconds(Map<String, dynamic> data) {
+    for (final key in const [
+      'remainingSeconds',
+      'remaining_seconds',
+      'offerTtlSeconds',
+      'offer_ttl_seconds',
+      'timeoutSeconds',
+      'timeout_seconds',
+    ]) {
       final value = data[key];
-      if (value is DateTime) return value;
-      final text = value?.toString().trim() ?? '';
-      if (text.isEmpty) continue;
-      if (_epochPattern.hasMatch(text)) {
-        final ms = int.parse(text) * (text.length == 10 ? 1000 : 1);
-        return DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
-      }
-      if (_isoWithTzPattern.hasMatch(text)) {
-        final parsed = DateTime.tryParse(text);
-        if (parsed != null) return parsed;
-      }
+      if (value == null) continue;
+      if (value is int) return value >= 0 ? value : 0;
+      if (value is num) return value >= 0 ? value.ceil() : 0;
+      final parsed = num.tryParse(value.toString().trim());
+      if (parsed != null) return parsed >= 0 ? parsed.ceil() : 0;
     }
     return null;
   }
@@ -84,11 +143,11 @@ class OfferExpiryController extends ChangeNotifier {
     syncNow();
   }
 
-  /// Recomputes remaining time against wall clock (safe on lifecycle resume).
+  /// Recomputes remaining time against UTC wall clock (safe on lifecycle resume).
   void syncNow() {
     if (_disposed || _decided) return;
     _timer?.cancel();
-    final left = deadline.difference(_now());
+    final left = deadline.toUtc().difference(_now().toUtc());
     final seconds = _ceilSeconds(left);
     if (seconds == 0) {
       _decide(accept: false);
@@ -113,7 +172,7 @@ class OfferExpiryController extends ChangeNotifier {
     _decided = true;
     _timer?.cancel();
     _timer = null;
-    if (accept && _now().isBefore(deadline)) {
+    if (accept && _now().toUtc().isBefore(deadline.toUtc())) {
       onAccept();
     } else {
       onReject();
