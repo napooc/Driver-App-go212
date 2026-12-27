@@ -220,4 +220,15 @@ void main() {
     expect(expiredCalls, 0);
     expect(await storage.getAccessToken(), 'driver-b-token');
   });
+
+  test('AppStorage uses v10 crash-resistant migration bridge without resetOnError',
+      () {
+    final map = AppStorage.androidOptions.toMap();
+    expect(map['migrateOnAlgorithmChange'], 'true');
+    expect(map['migrateWithBackup'], 'true');
+    expect(map['resetOnError'], 'false');
+    expect(map['encryptedSharedPreferences'], 'false');
+    expect(map['keyCipherAlgorithm'], 'RSA_ECB_OAEPwithSHA_256andMGF1Padding');
+    expect(map['storageCipherAlgorithm'], 'AES_GCM_NoPadding');
+  });
 }

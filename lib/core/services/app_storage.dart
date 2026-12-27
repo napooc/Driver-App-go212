@@ -51,8 +51,21 @@ class SecureTokenStorage extends TokenStorage {
 class AppStorage {
   AppStorage._();
 
+  /// Bridge configuration for `flutter_secure_storage` v10.3.4:
+  /// - Automatically migrates existing v9 `encryptedSharedPreferences: true`
+  ///   entries to RSA-OAEP + AES-GCM on first read (`migrateOnAlgorithmChange`).
+  /// - Crash-resistant migration enabled (`migrateWithBackup: true`).
+  /// - Disables automatic wipe on transient Keystore errors (`resetOnError: false`).
+  /// - Ship at least one production release on v10 before upgrading to v11
+  ///   (v11 removes legacy `EncryptedSharedPreferences` decryption entirely).
+  static const AndroidOptions androidOptions = AndroidOptions(
+    migrateOnAlgorithmChange: true,
+    migrateWithBackup: true,
+    resetOnError: false,
+  );
+
   static const FlutterSecureStorage instance = FlutterSecureStorage(
-    aOptions: AndroidOptions(encryptedSharedPreferences: true),
+    aOptions: androidOptions,
   );
 
   static const TokenStorage tokens = SecureTokenStorage();
