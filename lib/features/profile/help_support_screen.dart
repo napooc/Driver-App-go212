@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:driver_app/core/constants/app_colors.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -70,7 +70,7 @@ class HelpSupportScreen extends StatelessWidget {
                 colors: [Color(0xFF00C853), Color(0xFF007A3D)]),
               borderRadius: BorderRadius.circular(24),
               boxShadow: [BoxShadow(
-                color: const Color(0xFF00C853).withOpacity(0.25),
+                color: const Color(0xFF00C853).withValues(alpha: 0.25),
                 blurRadius: 20, offset: const Offset(0, 8))],
             ),
             child: Column(children: [
@@ -102,7 +102,7 @@ class HelpSupportScreen extends StatelessWidget {
                     icon: Icons.chat_rounded,
                     label: 'WhatsApp',
                     onTap: () => _whatsapp(context),
-                    bg: Colors.white.withOpacity(0.15),
+                    bg: Colors.white.withValues(alpha: 0.15),
                     fg: Colors.white,
                     outlined: true,
                   ),
@@ -116,7 +116,7 @@ class HelpSupportScreen extends StatelessWidget {
                   icon: Icons.email_rounded,
                   label: _supportEmail,
                   onTap: () => _email(context),
-                  bg: Colors.white.withOpacity(0.1),
+                  bg: Colors.white.withValues(alpha: 0.1),
                   fg: Colors.white,
                   outlined: true,
                 ),
@@ -133,7 +133,7 @@ class HelpSupportScreen extends StatelessWidget {
               color: Colors.white,
               borderRadius: BorderRadius.circular(18),
               boxShadow: [BoxShadow(
-                color: Colors.black.withOpacity(0.04),
+                color: Colors.black.withValues(alpha: 0.04),
                 blurRadius: 12, offset: const Offset(0, 4))],
             ),
             child: const Column(children: [
@@ -215,7 +215,7 @@ class _ContactBtn extends StatelessWidget {
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(14),
-        border: outlined ? Border.all(color: Colors.white.withOpacity(0.3)) : null,
+        border: outlined ? Border.all(color: Colors.white.withValues(alpha: 0.3)) : null,
       ),
       child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
         Icon(icon, size: 18, color: fg),
@@ -241,7 +241,7 @@ class _ContactInfoRow extends StatelessWidget {
     Container(
       width: 38, height: 38,
       decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
+        color: color.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(10)),
       child: Icon(icon, size: 18, color: color),
     ),
@@ -303,10 +303,10 @@ class _FaqItemState extends State<_FaqItem> with SingleTickerProviderStateMixin 
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
             color: _open
-                ? AppColors.primary.withOpacity(0.3)
+                ? AppColors.primary.withValues(alpha: 0.3)
                 : Colors.transparent),
           boxShadow: [BoxShadow(
-            color: Colors.black.withOpacity(0.04),
+            color: Colors.black.withValues(alpha: 0.04),
             blurRadius: 12, offset: const Offset(0, 4))],
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -314,7 +314,7 @@ class _FaqItemState extends State<_FaqItem> with SingleTickerProviderStateMixin 
             Container(
               width: 32, height: 32,
               decoration: BoxDecoration(
-                color: AppColors.primary.withOpacity(0.08),
+                color: AppColors.primary.withValues(alpha: 0.08),
                 borderRadius: BorderRadius.circular(8)),
               child: const Icon(Icons.help_outline_rounded,
                 size: 16, color: AppColors.primary),

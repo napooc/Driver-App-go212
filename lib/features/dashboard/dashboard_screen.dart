@@ -10,7 +10,7 @@ import 'package:driver_app/core/state/mission_offer_coordinator.dart';
 import 'package:driver_app/core/widgets/map_widget.dart';
 import 'package:driver_app/features/missions/mission_tracking_screen.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
@@ -242,7 +242,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                 borderRadius: BorderRadius.circular(24),
                 boxShadow: [
                   BoxShadow(
-                    color: AppColors.text.withOpacity(0.1),
+                    color: AppColors.text.withValues(alpha: 0.1),
                     blurRadius: 20,
                     offset: const Offset(0, 6),
                   ),
@@ -279,7 +279,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                       ),
                       AnimatedBuilder(
                         animation: _pulseCtrl,
-                        builder: (_, __) =>
+                        builder: (_, _) =>
                             Row(mainAxisSize: MainAxisSize.min, children: [
                           Container(
                             width: 7,
@@ -292,8 +292,8 @@ class _DashboardScreenState extends State<DashboardScreen>
                               boxShadow: _isOnline
                                   ? [
                                       BoxShadow(
-                                        color: AppColors.success.withOpacity(
-                                            0.5 * _pulseCtrl.value + 0.2),
+                                        color: AppColors.success.withValues(
+                                            alpha: 0.5 * _pulseCtrl.value + 0.2),
                                         blurRadius: 6,
                                       ),
                                     ]
@@ -339,7 +339,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                         boxShadow: _isOnline
                             ? [
                                 BoxShadow(
-                                  color: AppColors.success.withOpacity(0.3),
+                                  color: AppColors.success.withValues(alpha: 0.3),
                                   blurRadius: 8,
                                 ),
                               ]
@@ -541,7 +541,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                         padding: const EdgeInsets.symmetric(
                             horizontal: 12, vertical: 8),
                         decoration: BoxDecoration(
-                          color: AppColors.danger.withOpacity(0.08),
+                          color: AppColors.danger.withValues(alpha: 0.08),
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Row(children: [
@@ -637,7 +637,7 @@ class _FloatStat extends StatelessWidget {
           borderRadius: BorderRadius.circular(16),
           boxShadow: [
             BoxShadow(
-              color: AppColors.text.withOpacity(0.06),
+              color: AppColors.text.withValues(alpha: 0.06),
               blurRadius: 12,
               offset: const Offset(0, 4),
             ),
@@ -648,7 +648,7 @@ class _FloatStat extends StatelessWidget {
             width: 28,
             height: 28,
             decoration: BoxDecoration(
-              color: color.withOpacity(0.12),
+              color: color.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(9),
             ),
             child: Icon(icon, size: 14, color: color),
@@ -728,7 +728,7 @@ class _ActiveMiniCard extends StatelessWidget {
           decoration: BoxDecoration(
             gradient: LinearGradient(
               colors: [
-                mission.service.color.withOpacity(0.08),
+                mission.service.color.withValues(alpha: 0.08),
                 AppColors.surface,
               ],
               begin: Alignment.centerLeft,
@@ -736,7 +736,7 @@ class _ActiveMiniCard extends StatelessWidget {
             ),
             borderRadius: BorderRadius.circular(18),
             border: Border.all(
-              color: mission.service.color.withOpacity(0.3),
+              color: mission.service.color.withValues(alpha: 0.3),
               width: 1.5,
             ),
           ),
@@ -748,7 +748,7 @@ class _ActiveMiniCard extends StatelessWidget {
                 gradient: LinearGradient(
                   colors: [
                     mission.service.color,
-                    mission.service.color.withOpacity(0.7),
+                    mission.service.color.withValues(alpha: 0.7),
                   ],
                 ),
                 borderRadius: BorderRadius.circular(12),
@@ -784,7 +784,7 @@ class _ActiveMiniCard extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               decoration: BoxDecoration(
-                color: AppColors.primary.withOpacity(0.1),
+                color: AppColors.primary.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -821,7 +821,7 @@ class _EmptyRadar extends StatelessWidget {
               shape: BoxShape.circle,
               boxShadow: [
                 BoxShadow(
-                  color: AppColors.primary.withOpacity(0.2),
+                  color: AppColors.primary.withValues(alpha: 0.2),
                   blurRadius: 20,
                 ),
               ],
@@ -868,7 +868,7 @@ class _OfflineBanner extends StatelessWidget {
             borderRadius: BorderRadius.circular(24),
             boxShadow: [
               BoxShadow(
-                color: AppColors.text.withOpacity(0.1),
+                color: AppColors.text.withValues(alpha: 0.1),
                 blurRadius: 20,
                 offset: const Offset(0, 8),
               ),
@@ -879,7 +879,7 @@ class _OfflineBanner extends StatelessWidget {
               width: 52,
               height: 52,
               decoration: BoxDecoration(
-                color: AppColors.danger.withOpacity(0.1),
+                color: AppColors.danger.withValues(alpha: 0.1),
                 shape: BoxShape.circle,
               ),
               child: const Icon(Icons.wifi_off_rounded,

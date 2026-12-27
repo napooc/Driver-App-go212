@@ -8,7 +8,7 @@ import 'package:driver_app/core/services/geocoding_service.dart';
 import 'package:driver_app/core/services/routing_service.dart';
 import 'package:driver_app/core/widgets/map_widget.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -386,12 +386,12 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
           children: [
             // drag handle
             Container(width: 40, height: 4, margin: const EdgeInsets.only(bottom: 20),
-              decoration: BoxDecoration(color: Colors.white.withOpacity(0.15),
+              decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.15),
                 borderRadius: BorderRadius.circular(2))),
             Text('Naviguer vers $label',
               style: GoogleFonts.outfit(fontSize: 17, fontWeight: FontWeight.w800, color: Colors.white)),
             Text('${lat.toStringAsFixed(6)}, ${lng.toStringAsFixed(6)}',
-              style: GoogleFonts.inter(fontSize: 11, color: Colors.white.withOpacity(0.4))),
+              style: GoogleFonts.inter(fontSize: 11, color: Colors.white.withValues(alpha: 0.4))),
             const SizedBox(height: 20),
             // Google Maps
             _NavAppTile(
@@ -549,7 +549,7 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
           style: GoogleFonts.outfit(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
           Text('Choisissez la durée estimée du lavage :',
-            style: GoogleFonts.inter(color: Colors.white.withOpacity(0.7), fontSize: 13)),
+            style: GoogleFonts.inter(color: Colors.white.withValues(alpha: 0.7), fontSize: 13)),
           const SizedBox(height: 20),
           Wrap(spacing: 10, runSpacing: 10, children: [15, 20, 30, 45, 60].map((min) =>
             GestureDetector(
@@ -560,20 +560,20 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
                 decoration: BoxDecoration(
                   color: selected == min
                       ? const Color(0xFF7C3AED)
-                      : Colors.white.withOpacity(0.07),
+                      : Colors.white.withValues(alpha: 0.07),
                   borderRadius: BorderRadius.circular(14),
                   border: Border.all(
                     color: selected == min
                         ? const Color(0xFFA78BFA)
-                        : Colors.white.withOpacity(0.1),
+                        : Colors.white.withValues(alpha: 0.1),
                   ),
                   boxShadow: selected == min ? [
-                    BoxShadow(color: const Color(0xFF7C3AED).withOpacity(0.4), blurRadius: 12)
+                    BoxShadow(color: const Color(0xFF7C3AED).withValues(alpha: 0.4), blurRadius: 12)
                   ] : null,
                 ),
                 child: Text('$min min',
                   style: GoogleFonts.outfit(
-                    color: selected == min ? Colors.white : Colors.white.withOpacity(0.6),
+                    color: selected == min ? Colors.white : Colors.white.withValues(alpha: 0.6),
                     fontWeight: FontWeight.w700, fontSize: 15)),
               ),
             )
@@ -581,13 +581,13 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
           const SizedBox(height: 16),
           Text('Le client verra une jauge animée en temps réel.',
             style: GoogleFonts.inter(
-              color: Colors.white.withOpacity(0.4), fontSize: 11),
+              color: Colors.white.withValues(alpha: 0.4), fontSize: 11),
             textAlign: TextAlign.center),
         ]),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, null),
-            child: Text('Annuler', style: GoogleFonts.outfit(color: Colors.white.withOpacity(0.4)))),
+            child: Text('Annuler', style: GoogleFonts.outfit(color: Colors.white.withValues(alpha: 0.4)))),
           ElevatedButton(
             onPressed: () => Navigator.pop(ctx, selected),
             style: ElevatedButton.styleFrom(
@@ -659,7 +659,7 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
                     height: 4,
                     margin: const EdgeInsets.only(bottom: 20),
                     decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.15),
+                      color: Colors.white.withValues(alpha: 0.15),
                       borderRadius: BorderRadius.circular(2),
                     ),
                   ),
@@ -689,7 +689,7 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
                     'Demandez le code 5 chiffres au client',
                     style: GoogleFonts.inter(
                       fontSize: 12,
-                      color: Colors.white.withOpacity(0.5),
+                      color: Colors.white.withValues(alpha: 0.5),
                     ),
                   ),
                   const SizedBox(height: 20),
@@ -705,8 +705,8 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
                             borderRadius: BorderRadius.circular(14),
                             border: Border.all(
                               color: errorMsg != null
-                                  ? const Color(0xFFEF4444).withOpacity(0.7)
-                                  : const Color(0xFFD97706).withOpacity(0.4),
+                                  ? const Color(0xFFEF4444).withValues(alpha: 0.7)
+                                  : const Color(0xFFD97706).withValues(alpha: 0.4),
                               width: 1.5,
                             ),
                           ),
@@ -759,13 +759,13 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
                       ),
                       decoration: BoxDecoration(
                         color: locked
-                            ? const Color(0xFF7F1D1D).withOpacity(0.3)
-                            : const Color(0xFFEF4444).withOpacity(0.12),
+                            ? const Color(0xFF7F1D1D).withValues(alpha: 0.3)
+                            : const Color(0xFFEF4444).withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(10),
                         border: Border.all(
                           color: locked
-                              ? const Color(0xFFEF4444).withOpacity(0.5)
-                              : const Color(0xFFEF4444).withOpacity(0.25),
+                              ? const Color(0xFFEF4444).withValues(alpha: 0.5)
+                              : const Color(0xFFEF4444).withValues(alpha: 0.25),
                         ),
                       ),
                       child: Row(children: [
@@ -835,7 +835,7 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
                       child: Text(
                         'Annuler',
                         style: GoogleFonts.inter(
-                          color: Colors.white.withOpacity(0.4),
+                          color: Colors.white.withValues(alpha: 0.4),
                         ),
                       ),
                     ),
@@ -850,7 +850,7 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
                       child: Text(
                         'Fermer',
                         style: GoogleFonts.inter(
-                          color: Colors.white.withOpacity(0.4),
+                          color: Colors.white.withValues(alpha: 0.4),
                         ),
                       ),
                     ),
@@ -1082,13 +1082,13 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
         _GoEatPhase.gotOrder     => const Color(0xFFFF8F00),
         _GoEatPhase.enRoute      => const Color(0xFF1976D2),
         _GoEatPhase.atClient     => const Color(0xFF43A047),
-        _GoEatPhase.confirmed    => AppColors.success.withOpacity(0.5),
+        _GoEatPhase.confirmed    => AppColors.success.withValues(alpha: 0.5),
       }
     : switch (m.currentStep) {
         DeliveryStep.accepted  => AppColors.primary,
         DeliveryStep.enRoute   => AppColors.info,
         DeliveryStep.arrived   => const Color(0xFF7C3AED),
-        DeliveryStep.delivered => _washProgress >= 1.0 ? AppColors.success : AppColors.success.withOpacity(0.6),
+        DeliveryStep.delivered => _washProgress >= 1.0 ? AppColors.success : AppColors.success.withValues(alpha: 0.6),
       };
 
   IconData get _btnIcon => m.service == ServiceType.goEat
@@ -1109,7 +1109,7 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
         _GoEatPhase.atClient     => const [Color(0xFF2E7D32), Color(0xFF66BB6A)],
         _GoEatPhase.confirmed    => const [Color(0xFF2E7D32), Color(0xFF43A047)],
       }
-    : [_btnColor, _btnColor.withOpacity(0.8)];
+    : [_btnColor, _btnColor.withValues(alpha: 0.8)];
 
   bool get _isWashing =>
       m.currentStep == DeliveryStep.delivered && m.status == MissionStatus.active;
@@ -1139,12 +1139,12 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
                 child: Container(width: 44, height: 44,
                   decoration: BoxDecoration(color: Colors.white,
                     borderRadius: BorderRadius.circular(14),
-                    boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.12), blurRadius: 12)]),
+                    boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.12), blurRadius: 12)]),
                   child: const Icon(Icons.arrow_back_rounded, size: 20, color: AppColors.text)))),
 
             // Live badge
             Positioned(top: MediaQuery.of(context).padding.top + 10, right: 16,
-              child: AnimatedBuilder(animation: _pulseCtrl, builder: (_, __) => Container(
+              child: AnimatedBuilder(animation: _pulseCtrl, builder: (_, _) => Container(
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                 decoration: BoxDecoration(
                   gradient: _isWashing
@@ -1153,7 +1153,7 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
                   borderRadius: BorderRadius.circular(20),
                   boxShadow: [BoxShadow(
                     color: (_isWashing ? const Color(0xFF7C3AED) : AppColors.primary)
-                        .withOpacity(0.3 + 0.2 * _pulseCtrl.value),
+                        .withValues(alpha: 0.3 + 0.2 * _pulseCtrl.value),
                     blurRadius: 12)],
                 ),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -1170,7 +1170,7 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
               Positioned(bottom: 14, left: 0, right: 0, child: Center(child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
                 decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(24),
-                  boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.1), blurRadius: 14)]),
+                  boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.1), blurRadius: 14)]),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   const Icon(Icons.schedule_rounded, size: 16, color: AppColors.primary),
                   const SizedBox(width: 6),
@@ -1206,7 +1206,7 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
                       borderRadius: BorderRadius.circular(20),
                       boxShadow: [
                         BoxShadow(
-                          color: const Color(0xFF1E40AF).withOpacity(0.5),
+                          color: const Color(0xFF1E40AF).withValues(alpha: 0.5),
                           blurRadius: 16,
                           offset: const Offset(0, 4),
                         ),
@@ -1255,7 +1255,7 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
             decoration: BoxDecoration(
               color: AppColors.surface,
               borderRadius: BorderRadius.circular(24),
-              boxShadow: [BoxShadow(color: AppColors.text.withOpacity(0.04),
+              boxShadow: [BoxShadow(color: AppColors.text.withValues(alpha: 0.04),
                   blurRadius: 16, offset: const Offset(0, 4))]),
             child: FadeTransition(
               opacity: _stepCtrl,
@@ -1270,7 +1270,7 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
                           Container(width: 50, height: 50,
                             decoration: BoxDecoration(
                               gradient: LinearGradient(
-                                  colors: [m.service.color, m.service.color.withOpacity(0.7)]),
+                                  colors: [m.service.color, m.service.color.withValues(alpha: 0.7)]),
                               borderRadius: BorderRadius.circular(16)),
                             child: Center(child: Text(
                               m.clientName.split(' ').map((w) => w.isNotEmpty ? w[0] : '').take(2).join(),
@@ -1296,7 +1296,7 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
                                 borderRadius: BorderRadius.circular(14),
                                 boxShadow: [
                                   BoxShadow(
-                                    color: const Color(0xFF16A34A).withOpacity(0.35),
+                                    color: const Color(0xFF16A34A).withValues(alpha: 0.35),
                                     blurRadius: 10, offset: const Offset(0, 3))
                                 ],
                               ),
@@ -1329,14 +1329,14 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
                           Padding(padding: const EdgeInsets.only(left: 9),
                             child: Container(width: 1.5, height: 14,
                               decoration: BoxDecoration(gradient: LinearGradient(
-                                colors: [const Color(0xFFFF6D00).withOpacity(0.6), AppColors.primary.withOpacity(0.6)],
+                                colors: [const Color(0xFFFF6D00).withValues(alpha: 0.6), AppColors.primary.withValues(alpha: 0.6)],
                                 begin: Alignment.topCenter, end: Alignment.bottomCenter)))),
                           _TrackRow(Icons.restaurant_rounded, AppColors.primary,
                               'RESTAURANT 🍽️', m.pickupAddress),
                           Padding(padding: const EdgeInsets.only(left: 9),
                             child: Container(width: 1.5, height: 14,
                               decoration: BoxDecoration(gradient: LinearGradient(
-                                colors: [AppColors.primary.withOpacity(0.4), AppColors.danger.withOpacity(0.4)],
+                                colors: [AppColors.primary.withValues(alpha: 0.4), AppColors.danger.withValues(alpha: 0.4)],
                                 begin: Alignment.topCenter, end: Alignment.bottomCenter)))),
                           _TrackRow(Icons.location_on_rounded, AppColors.danger,
                               'LIVRAISON CLIENT', m.destinationAddress),
@@ -1347,7 +1347,7 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
                           Padding(padding: const EdgeInsets.only(left: 9),
                             child: Container(width: 1.5, height: 14,
                               decoration: BoxDecoration(gradient: LinearGradient(
-                                colors: [AppColors.primary.withOpacity(0.6), AppColors.danger.withOpacity(0.6)],
+                                colors: [AppColors.primary.withValues(alpha: 0.6), AppColors.danger.withValues(alpha: 0.6)],
                                 begin: Alignment.topCenter, end: Alignment.bottomCenter)))),
                           _TrackRow(Icons.location_on_rounded, AppColors.danger,
                               'DESTINATION', m.destinationAddress),
@@ -1369,9 +1369,9 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
                       margin: const EdgeInsets.only(bottom: 12),
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                       decoration: BoxDecoration(
-                        color: _btnColor.withOpacity(0.08),
+                        color: _btnColor.withValues(alpha: 0.08),
                         borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: _btnColor.withOpacity(0.2), width: 1),
+                        border: Border.all(color: _btnColor.withValues(alpha: 0.2), width: 1),
                       ),
                       child: Row(children: [
                         Container(
@@ -1379,7 +1379,7 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
                           decoration: BoxDecoration(
                             color: _btnColor,
                             shape: BoxShape.circle,
-                            boxShadow: [BoxShadow(color: _btnColor.withOpacity(0.6), blurRadius: 6)],
+                            boxShadow: [BoxShadow(color: _btnColor.withValues(alpha: 0.6), blurRadius: 6)],
                           ),
                         ),
                         const SizedBox(width: 10),
@@ -1413,7 +1413,7 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
                             borderRadius: BorderRadius.circular(18),
                             boxShadow: [
                               BoxShadow(
-                                color: _btnColor.withOpacity(0.45),
+                                color: _btnColor.withValues(alpha: 0.45),
                                 blurRadius: 20,
                                 offset: const Offset(0, 6),
                               ),
@@ -1435,7 +1435,7 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
                               Container(
                                 padding: const EdgeInsets.all(4),
                                 decoration: BoxDecoration(
-                                  color: Colors.white.withOpacity(0.2),
+                                  color: Colors.white.withValues(alpha: 0.2),
                                   shape: BoxShape.circle,
                                 ),
                                 child: const Icon(Icons.arrow_forward_rounded,
@@ -1477,7 +1477,7 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: _btnColor,
                                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                                elevation: 4, shadowColor: _btnColor.withOpacity(0.4)),
+                                elevation: 4, shadowColor: _btnColor.withValues(alpha: 0.4)),
                               child: Text(_btnLabel, style: GoogleFonts.outfit(
                                   fontSize: 14, fontWeight: FontWeight.w700, color: Colors.white))))
                           : Container(
@@ -1509,10 +1509,10 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
       decoration: BoxDecoration(
-        color: const Color(0xFF1E1B4B).withOpacity(0.95),
+        color: const Color(0xFF1E1B4B).withValues(alpha: 0.95),
         borderRadius: BorderRadius.circular(20),
         boxShadow: [BoxShadow(
-            color: const Color(0xFF7C3AED).withOpacity(0.3), blurRadius: 16)],
+            color: const Color(0xFF7C3AED).withValues(alpha: 0.3), blurRadius: 16)],
       ),
       child: Column(children: [
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
@@ -1525,13 +1525,13 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
         ClipRRect(borderRadius: BorderRadius.circular(8),
           child: LinearProgressIndicator(
             value: _washProgress, minHeight: 8,
-            backgroundColor: Colors.white.withOpacity(0.1),
+            backgroundColor: Colors.white.withValues(alpha: 0.1),
             valueColor: AlwaysStoppedAnimation<Color>(
                 Color.lerp(const Color(0xFF7C3AED), const Color(0xFF06B6D4), _washProgress)!),
           )),
         const SizedBox(height: 4),
         Text('${(_washProgress * 100).toStringAsFixed(0)}% terminé',
-          style: GoogleFonts.inter(fontSize: 11, color: Colors.white.withOpacity(0.6))),
+          style: GoogleFonts.inter(fontSize: 11, color: Colors.white.withValues(alpha: 0.6))),
       ]),
     );
   }
@@ -1547,7 +1547,7 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
             begin: Alignment.topLeft, end: Alignment.bottomRight),
         borderRadius: BorderRadius.circular(16),
         boxShadow: [BoxShadow(
-            color: const Color(0xFF7C3AED).withOpacity(0.2), blurRadius: 12)],
+            color: const Color(0xFF7C3AED).withValues(alpha: 0.2), blurRadius: 12)],
       ),
       child: Column(children: [
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
@@ -1555,31 +1555,31 @@ class _MissionTrackingScreenState extends State<MissionTrackingScreen>
             Text('Lavage en cours 🧹', style: GoogleFonts.outfit(
                 fontSize: 15, fontWeight: FontWeight.w700, color: Colors.white)),
             Text('Durée: $totalMin min · ${m.clientName}', style: GoogleFonts.inter(
-                fontSize: 12, color: Colors.white.withOpacity(0.6))),
+                fontSize: 12, color: Colors.white.withValues(alpha: 0.6))),
           ]),
           Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
             Text(_washTimeLeft, style: GoogleFonts.outfit(
                 fontSize: 22, fontWeight: FontWeight.w900, color: const Color(0xFFA78BFA))),
             Text('restant', style: GoogleFonts.inter(
-                fontSize: 11, color: Colors.white.withOpacity(0.5))),
+                fontSize: 11, color: Colors.white.withValues(alpha: 0.5))),
           ]),
         ]),
         const SizedBox(height: 12),
         ClipRRect(borderRadius: BorderRadius.circular(10),
           child: LinearProgressIndicator(
             value: _washProgress, minHeight: 12,
-            backgroundColor: Colors.white.withOpacity(0.08),
+            backgroundColor: Colors.white.withValues(alpha: 0.08),
             valueColor: AlwaysStoppedAnimation<Color>(
                 Color.lerp(const Color(0xFF7C3AED), const Color(0xFF06B6D4), _washProgress)!),
           )),
         const SizedBox(height: 8),
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-          Text('0', style: GoogleFonts.inter(fontSize: 11, color: Colors.white.withOpacity(0.4))),
+          Text('0', style: GoogleFonts.inter(fontSize: 11, color: Colors.white.withValues(alpha: 0.4))),
           Text('${(_washProgress * 100).toStringAsFixed(0)}%',
             style: GoogleFonts.outfit(fontSize: 14, fontWeight: FontWeight.w800,
                 color: const Color(0xFFA78BFA))),
           Text('$totalMin min', style: GoogleFonts.inter(
-              fontSize: 11, color: Colors.white.withOpacity(0.4))),
+              fontSize: 11, color: Colors.white.withValues(alpha: 0.4))),
         ]),
       ]),
     );
@@ -1622,7 +1622,7 @@ class _HorizontalSteps extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(18),
-        boxShadow: [BoxShadow(color: AppColors.text.withOpacity(0.04),
+        boxShadow: [BoxShadow(color: AppColors.text.withValues(alpha: 0.04),
             blurRadius: 12, offset: const Offset(0, 4))]),
       child: Row(children: List.generate(labels.length * 2 - 1, (i) {
         if (i.isOdd) {
@@ -1656,7 +1656,7 @@ class _HorizontalSteps extends StatelessWidget {
               border: isCurrent ? null : Border.all(
                   color: done ? accent : AppColors.divider, width: 2),
               boxShadow: isCurrent ? [BoxShadow(
-                color: accent.withOpacity(0.4),
+                color: accent.withValues(alpha: 0.4),
                 blurRadius: 10, spreadRadius: 1)] : null,
             ),
             child: Icon(done ? Icons.check_rounded : icons[idx],
@@ -1707,15 +1707,15 @@ class _NavAppTile extends StatelessWidget {
     child: Container(
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
       decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.05),
+        color: Colors.white.withValues(alpha: 0.05),
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: color.withOpacity(0.25), width: 1.2),
+        border: Border.all(color: color.withValues(alpha: 0.25), width: 1.2),
       ),
       child: Row(children: [
         Container(
           width: 46, height: 46,
           decoration: BoxDecoration(
-            color: color.withOpacity(0.15),
+            color: color.withValues(alpha: 0.15),
             borderRadius: BorderRadius.circular(14),
           ),
           child: Icon(icon, color: color, size: 22),
@@ -1726,9 +1726,9 @@ class _NavAppTile extends StatelessWidget {
             fontSize: 16, fontWeight: FontWeight.w700, color: Colors.white)),
           const SizedBox(height: 2),
           Text(subtitle, style: GoogleFonts.inter(
-            fontSize: 12, color: Colors.white.withOpacity(0.45))),
+            fontSize: 12, color: Colors.white.withValues(alpha: 0.45))),
         ])),
-        Icon(Icons.arrow_forward_ios_rounded, size: 14, color: Colors.white.withOpacity(0.3)),
+        Icon(Icons.arrow_forward_ios_rounded, size: 14, color: Colors.white.withValues(alpha: 0.3)),
       ]),
     ),
   );
@@ -1768,7 +1768,7 @@ class _PrepTimeCard extends StatelessWidget {
 
     return AnimatedBuilder(
       animation: pulse,
-      builder: (_, __) => Container(
+      builder: (_, _) => Container(
         margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
         decoration: BoxDecoration(
@@ -1778,7 +1778,7 @@ class _PrepTimeCard extends StatelessWidget {
                 : isUrgent
                     ? [Colors.orange.shade700, Colors.deepOrange.shade600]
                     : [
-                        Color.lerp(const Color(0xFF1A1A2E), const Color(0xFF00C853).withOpacity(0.15), 0.5)!,
+                        Color.lerp(const Color(0xFF1A1A2E), const Color(0xFF00C853).withValues(alpha: 0.15), 0.5)!,
                         const Color(0xFF1A1A2E),
                       ],
             begin: Alignment.topLeft,
@@ -1787,13 +1787,15 @@ class _PrepTimeCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(20),
           boxShadow: [
             BoxShadow(
-              color: cardColor.withOpacity(0.2 + (isUrgent ? pulse.value * 0.3 : 0)),
+              color: cardColor.withValues(
+                alpha: 0.2 + (isUrgent ? pulse.value * 0.3 : 0),
+              ),
               blurRadius: isUrgent ? 20 : 10,
               offset: const Offset(0, 4),
             ),
           ],
           border: Border.all(
-            color: cardColor.withOpacity(isUrgent ? 0.6 : 0.2),
+            color: cardColor.withValues(alpha: isUrgent ? 0.6 : 0.2),
             width: 1.2,
           ),
         ),
@@ -1807,7 +1809,7 @@ class _PrepTimeCard extends StatelessWidget {
                 width: 56, height: 56,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: Colors.white.withOpacity(0.08),
+                  color: Colors.white.withValues(alpha: 0.08),
                 ),
               ),
               // Progress arc
@@ -1872,7 +1874,7 @@ class _PrepTimeCard extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.2),
+                color: Colors.white.withValues(alpha: 0.2),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Text(
@@ -1908,7 +1910,7 @@ class _MiniRingPainter extends CustomPainter {
     canvas.drawCircle(
       center, radius,
       Paint()
-        ..color = color.withOpacity(0.15)
+        ..color = color.withValues(alpha: 0.15)
         ..style = PaintingStyle.stroke
         ..strokeWidth = strokeWidth,
     );

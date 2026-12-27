@@ -2,7 +2,7 @@ import 'package:driver_app/core/constants/app_colors.dart';
 import 'package:driver_app/core/data/driver_store.dart';
 import 'package:driver_app/core/domain/wallet_models.dart';
 import 'package:driver_app/core/state/wallet_controller.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 
@@ -85,11 +85,11 @@ class _WalletScreenState extends State<WalletScreen> {
                     const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
                 sliver: SliverList(
                   delegate: SliverChildBuilderDelegate(
-                    (_, __) => Container(
+                    (_, _) => Container(
                       margin: const EdgeInsets.only(bottom: 12),
                       height: 72,
                       decoration: BoxDecoration(
-                        color: AppColors.divider.withOpacity(0.5),
+                        color: AppColors.divider.withValues(alpha: 0.5),
                         borderRadius: BorderRadius.circular(18),
                       ),
                     ),
@@ -173,7 +173,7 @@ class _WalletHeader extends StatelessWidget {
                     width: 38,
                     height: 38,
                     decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.15),
+                      color: Colors.white.withValues(alpha: 0.15),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: const Icon(Icons.arrow_back_rounded,
@@ -201,7 +201,7 @@ class _WalletHeader extends StatelessWidget {
                   width: 38,
                   height: 38,
                   decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.1),
+                    color: Colors.white.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: refreshing
@@ -221,7 +221,7 @@ class _WalletHeader extends StatelessWidget {
                   width: 38,
                   height: 38,
                   decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.1),
+                    color: Colors.white.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Icon(
@@ -242,7 +242,7 @@ class _WalletHeader extends StatelessWidget {
                 borderRadius: BorderRadius.circular(24),
                 boxShadow: [
                   BoxShadow(
-                    color: AppColors.primary.withOpacity(0.15),
+                    color: AppColors.primary.withValues(alpha: 0.15),
                     blurRadius: 20,
                     offset: const Offset(0, 8),
                   ),
@@ -414,11 +414,11 @@ class _HeaderBtn extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 12),
           decoration: BoxDecoration(
-            color: primary ? Colors.white : Colors.white.withOpacity(0.12),
+            color: primary ? Colors.white : Colors.white.withValues(alpha: 0.12),
             borderRadius: BorderRadius.circular(14),
             border: primary
                 ? null
-                : Border.all(color: Colors.white.withOpacity(0.25)),
+                : Border.all(color: Colors.white.withValues(alpha: 0.25)),
           ),
           child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             Icon(
@@ -508,7 +508,7 @@ class _TxCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(18),
         boxShadow: [
           BoxShadow(
-            color: AppColors.text.withOpacity(0.04),
+            color: AppColors.text.withValues(alpha: 0.04),
             blurRadius: 12,
             offset: const Offset(0, 4),
           ),
@@ -648,7 +648,7 @@ class _EmptyWallet extends StatelessWidget {
                 shape: BoxShape.circle,
                 boxShadow: [
                   BoxShadow(
-                    color: AppColors.primary.withOpacity(0.2),
+                    color: AppColors.primary.withValues(alpha: 0.2),
                     blurRadius: 20,
                   ),
                 ],
@@ -742,7 +742,7 @@ class _PayoutSheet extends StatelessWidget {
                     'Solde disponible',
                     style: GoogleFonts.inter(
                       fontSize: 12,
-                      color: Colors.white.withOpacity(0.75),
+                      color: Colors.white.withValues(alpha: 0.75),
                     ),
                   ),
                   Text(
@@ -762,7 +762,7 @@ class _PayoutSheet extends StatelessWidget {
               decoration: BoxDecoration(
                 color: const Color(0xFFF0FDF4),
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.primary.withOpacity(0.2)),
+                border: Border.all(color: AppColors.primary.withValues(alpha: 0.2)),
               ),
               child: Row(children: [
                 const Icon(Icons.info_outline_rounded,

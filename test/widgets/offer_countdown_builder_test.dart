@@ -1,6 +1,6 @@
 import 'package:driver_app/core/domain/offer_expiry_controller.dart';
 import 'package:driver_app/core/widgets/offer_countdown_builder.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

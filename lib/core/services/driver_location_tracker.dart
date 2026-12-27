@@ -19,7 +19,7 @@ class DriverLocationTracker extends ChangeNotifier {
     })? getCurrentPosition,
     Future<Position?> Function()? getLastKnownPosition,
     Stream<Position> Function(LocationSettings)? positionStreamFactory,
-    Duration minEmitInterval = const Duration(seconds: 5),
+    this._minEmitInterval = const Duration(seconds: 5),
     DateTime Function()? now,
   })  : _isLocationServiceEnabled =
             isLocationServiceEnabled ?? Geolocator.isLocationServiceEnabled,
@@ -30,7 +30,6 @@ class DriverLocationTracker extends ChangeNotifier {
             getLastKnownPosition ?? Geolocator.getLastKnownPosition,
         _positionStreamFactory =
             positionStreamFactory ?? _defaultPositionStream,
-        _minEmitInterval = minEmitInterval,
         _now = now ?? DateTime.now;
 
   static final DriverLocationTracker instance = DriverLocationTracker();

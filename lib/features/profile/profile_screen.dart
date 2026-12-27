@@ -4,7 +4,7 @@ import 'package:driver_app/core/data/driver_store.dart';
 import 'package:driver_app/core/repositories/auth_repository.dart';
 import 'package:driver_app/features/auth/login_screen.dart';
 import 'package:driver_app/features/profile/help_support_screen.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 class ProfileScreen extends StatelessWidget {
@@ -47,10 +47,10 @@ class ProfileScreen extends StatelessWidget {
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 12, vertical: 6),
                             decoration: BoxDecoration(
-                              color: Colors.white.withOpacity(0.15),
+                              color: Colors.white.withValues(alpha: 0.15),
                               borderRadius: BorderRadius.circular(20),
                               border: Border.all(
-                                  color: Colors.white.withOpacity(0.25)),
+                                  color: Colors.white.withValues(alpha: 0.25)),
                             ),
                             child:
                                 Row(mainAxisSize: MainAxisSize.min, children: [
@@ -66,7 +66,7 @@ class ProfileScreen extends StatelessWidget {
                                       ? [
                                           BoxShadow(
                                               color: const Color(0xFF00FF7F)
-                                                  .withOpacity(0.6),
+                                                  .withValues(alpha: 0.6),
                                               blurRadius: 6)
                                         ]
                                       : null,
@@ -92,9 +92,9 @@ class ProfileScreen extends StatelessWidget {
                       decoration: BoxDecoration(
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(26),
-                        border: Border.all(color: AppColors.gold.withOpacity(0.6), width: 2.5),
+                        border: Border.all(color: AppColors.gold.withValues(alpha: 0.6), width: 2.5),
                         boxShadow: [BoxShadow(
-                          color: Colors.black.withOpacity(0.2),
+                          color: Colors.black.withValues(alpha: 0.2),
                           blurRadius: 20, offset: const Offset(0, 8))],
                       ),
                       padding: const EdgeInsets.all(5),
@@ -118,7 +118,7 @@ class ProfileScreen extends StatelessWidget {
                       const SizedBox(width: 5),
                       Text(
                         store.driverPhone ?? '',
-                        style: GoogleFonts.inter(fontSize: 13, color: Colors.white.withOpacity(0.75)),
+                        style: GoogleFonts.inter(fontSize: 13, color: Colors.white.withValues(alpha: 0.75)),
                       ),
                     ]),
                     const SizedBox(height: 20),
@@ -253,7 +253,7 @@ class _InfoCard extends StatelessWidget {
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(18),
         boxShadow: [BoxShadow(
-          color: AppColors.text.withOpacity(0.04),
+          color: AppColors.text.withValues(alpha: 0.04),
           blurRadius: 12, offset: const Offset(0, 4))],
       ),
       child: Column(children: [
@@ -280,7 +280,7 @@ class _InfoRow extends StatelessWidget {
     Container(
       width: 36, height: 36,
       decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
+        color: color.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(10)),
       child: Icon(icon, size: 18, color: color),
     ),
@@ -308,14 +308,14 @@ class _PStat extends StatelessWidget {
     Icon(icon, color: Colors.white, size: 18),
     const SizedBox(height: 4),
     Text(v, style: GoogleFonts.outfit(fontSize: 15, fontWeight: FontWeight.w800, color: Colors.white)),
-    Text(l, style: GoogleFonts.inter(fontSize: 10, color: Colors.white.withOpacity(0.7))),
+    Text(l, style: GoogleFonts.inter(fontSize: 10, color: Colors.white.withValues(alpha: 0.7))),
   ]));
 }
 
 class _Divider extends StatelessWidget {
   @override
   Widget build(BuildContext context) =>
-    Container(width: 1, height: 36, color: Colors.white.withOpacity(0.2));
+    Container(width: 1, height: 36, color: Colors.white.withValues(alpha: 0.2));
 }
 
 class _MenuItem extends StatelessWidget {
@@ -340,14 +340,14 @@ class _MenuItem extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(18),
             boxShadow: [BoxShadow(
-              color: AppColors.text.withOpacity(0.04),
+              color: AppColors.text.withValues(alpha: 0.04),
               blurRadius: 12, offset: const Offset(0, 4))],
           ),
           child: Row(children: [
             Container(
               width: 44, height: 44,
               decoration: BoxDecoration(
-                color: color.withOpacity(0.1),
+                color: color.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(14)),
               child: Icon(icon, size: 21, color: color),
             ),

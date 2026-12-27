@@ -2,7 +2,7 @@ import 'package:driver_app/core/constants/app_colors.dart';
 import 'package:driver_app/core/data/driver_store.dart';
 import 'package:driver_app/core/domain/history_models.dart';
 import 'package:driver_app/core/state/history_controller.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 
@@ -248,7 +248,7 @@ class _HistoryScreenState extends State<HistoryScreen>
                   width: 38,
                   height: 38,
                   decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.15),
+                    color: Colors.white.withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: const Icon(Icons.arrow_back_rounded,
@@ -275,7 +275,7 @@ class _HistoryScreenState extends State<HistoryScreen>
                         : 'Toutes vos missions',
                     style: GoogleFonts.inter(
                       fontSize: 12,
-                      color: Colors.white.withOpacity(0.75),
+                      color: Colors.white.withValues(alpha: 0.75),
                     ),
                   ),
                 ],
@@ -288,7 +288,7 @@ class _HistoryScreenState extends State<HistoryScreen>
                 width: 36,
                 height: 36,
                 decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.15),
+                  color: Colors.white.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: const Icon(Icons.refresh_rounded,
@@ -346,7 +346,7 @@ class _HistoryScreenState extends State<HistoryScreen>
                 boxShadow: selected
                     ? [
                         BoxShadow(
-                          color: AppColors.primary.withOpacity(0.3),
+                          color: AppColors.primary.withValues(alpha: 0.3),
                           blurRadius: 8,
                           offset: const Offset(0, 2),
                         ),
@@ -397,14 +397,14 @@ class _HistoryScreenState extends State<HistoryScreen>
         borderRadius: BorderRadius.circular(20),
         boxShadow: [
           BoxShadow(
-            color: AppColors.text.withOpacity(0.04),
+            color: AppColors.text.withValues(alpha: 0.04),
             blurRadius: 14,
             offset: const Offset(0, 4),
           ),
         ],
         border: d.status == 'pending_verification'
             ? Border.all(
-                color: const Color(0xFF7C3AED).withOpacity(0.25),
+                color: const Color(0xFF7C3AED).withValues(alpha: 0.25),
                 width: 1.5,
               )
             : null,
@@ -418,12 +418,12 @@ class _HistoryScreenState extends State<HistoryScreen>
               height: 48,
               decoration: BoxDecoration(
                 gradient: LinearGradient(
-                  colors: [AppColors.goEat, AppColors.goEat.withOpacity(0.7)],
+                  colors: [AppColors.goEat, AppColors.goEat.withValues(alpha: 0.7)],
                 ),
                 borderRadius: BorderRadius.circular(15),
                 boxShadow: [
                   BoxShadow(
-                    color: AppColors.goEat.withOpacity(0.25),
+                    color: AppColors.goEat.withValues(alpha: 0.25),
                     blurRadius: 8,
                     offset: const Offset(0, 3),
                   ),
@@ -552,7 +552,7 @@ class _HistoryScreenState extends State<HistoryScreen>
         borderRadius: BorderRadius.circular(20),
         boxShadow: [
           BoxShadow(
-            color: AppColors.text.withOpacity(0.04),
+            color: AppColors.text.withValues(alpha: 0.04),
             blurRadius: 14,
             offset: const Offset(0, 4),
           ),
@@ -569,13 +569,13 @@ class _HistoryScreenState extends State<HistoryScreen>
                 gradient: LinearGradient(
                   colors: [
                     AppColors.goWash,
-                    AppColors.goWash.withOpacity(0.7),
+                    AppColors.goWash.withValues(alpha: 0.7),
                   ],
                 ),
                 borderRadius: BorderRadius.circular(15),
                 boxShadow: [
                   BoxShadow(
-                    color: AppColors.goWash.withOpacity(0.25),
+                    color: AppColors.goWash.withValues(alpha: 0.25),
                     blurRadius: 8,
                     offset: const Offset(0, 3),
                   ),
@@ -680,7 +680,7 @@ class _HistoryScreenState extends State<HistoryScreen>
         borderRadius: BorderRadius.circular(20),
         boxShadow: [
           BoxShadow(
-            color: AppColors.text.withOpacity(0.04),
+            color: AppColors.text.withValues(alpha: 0.04),
             blurRadius: 14,
             offset: const Offset(0, 4),
           ),
@@ -697,13 +697,13 @@ class _HistoryScreenState extends State<HistoryScreen>
                 gradient: LinearGradient(
                   colors: [
                     const Color(0xFF8B5CF6),
-                    const Color(0xFF8B5CF6).withOpacity(0.7),
+                    const Color(0xFF8B5CF6).withValues(alpha: 0.7),
                   ],
                 ),
                 borderRadius: BorderRadius.circular(15),
                 boxShadow: [
                   BoxShadow(
-                    color: const Color(0xFF8B5CF6).withOpacity(0.25),
+                    color: const Color(0xFF8B5CF6).withValues(alpha: 0.25),
                     blurRadius: 8,
                     offset: const Offset(0, 3),
                   ),
@@ -811,7 +811,7 @@ class _HistoryScreenState extends State<HistoryScreen>
                 shape: BoxShape.circle,
                 boxShadow: [
                   BoxShadow(
-                    color: AppColors.danger.withOpacity(0.2),
+                    color: AppColors.danger.withValues(alpha: 0.2),
                     blurRadius: 20,
                   ),
                 ],
@@ -905,7 +905,7 @@ class _HistStat extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
           decoration: BoxDecoration(
-            color: Colors.white.withOpacity(0.15),
+            color: Colors.white.withValues(alpha: 0.15),
             borderRadius: BorderRadius.circular(16),
           ),
           child: Column(children: [
@@ -925,7 +925,7 @@ class _HistStat extends StatelessWidget {
               label,
               style: GoogleFonts.inter(
                 fontSize: 10,
-                color: Colors.white.withOpacity(0.8),
+                color: Colors.white.withValues(alpha: 0.8),
               ),
             ),
           ]),

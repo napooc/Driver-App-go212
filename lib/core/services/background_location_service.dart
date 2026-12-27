@@ -471,7 +471,7 @@ class BackgroundLocationService {
   ///
   /// Does NOT start tracking or register periodic jobs until authorized on-duty.
   static Future<void> initialize() async {
-    await Workmanager().initialize(callbackDispatcher, isInDebugMode: false);
+    await Workmanager().initialize(callbackDispatcher);
 
     final plugin = FlutterLocalNotificationsPlugin();
     await _ensureTrackingChannel(plugin);

@@ -1,5 +1,5 @@
 import 'dart:ui' as ui;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 // flutter_map used as web-only fallback
@@ -171,7 +171,7 @@ class _MapWidgetState extends State<MapWidget> {
     canvas.drawCircle(
       Offset(r, r + 3),
       r * 0.88,
-      Paint()..color = bg.withOpacity(0.28)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
+      Paint()..color = bg.withValues(alpha: 0.28)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
     );
     // Solid circle
     canvas.drawCircle(Offset(r, r), r * 0.82, paint);
@@ -257,7 +257,7 @@ class _MapWidgetState extends State<MapWidget> {
                 strokeWidth: 5,
                 color: AppColors.info,
                 borderStrokeWidth: 2,
-                borderColor: AppColors.info.withOpacity(0.3),
+                borderColor: AppColors.info.withValues(alpha: 0.3),
               ),
             ]),
           fm.MarkerLayer(markers: [
@@ -311,7 +311,7 @@ class _MapWidgetState extends State<MapWidget> {
       polylines.add(Polyline(
         polylineId: const PolylineId('route_glow'),
         points: widget.routePoints,
-        color: AppColors.info.withOpacity(0.25),
+        color: AppColors.info.withValues(alpha: 0.25),
         width: 12,
       ));
       // Main route
@@ -372,7 +372,7 @@ class _MapWidgetState extends State<MapWidget> {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               decoration: BoxDecoration(
-                color: const Color(0xFF1E293B).withOpacity(0.88),
+                color: const Color(0xFF1E293B).withValues(alpha: 0.88),
                 borderRadius: BorderRadius.circular(20),
               ),
               child: const Row(mainAxisSize: MainAxisSize.min, children: [
@@ -417,7 +417,7 @@ class _WebDriverMarker extends StatelessWidget {
           shape: BoxShape.circle,
           border: Border.all(color: Colors.white, width: 3),
           boxShadow: [
-            BoxShadow(color: AppColors.primary.withOpacity(0.4),
+            BoxShadow(color: AppColors.primary.withValues(alpha: 0.4),
                 blurRadius: 14, offset: const Offset(0, 4)),
           ],
         ),
@@ -439,7 +439,7 @@ class _WebDestMarker extends StatelessWidget {
       shape: BoxShape.circle,
       border: Border.all(color: Colors.white, width: 3),
       boxShadow: [
-        BoxShadow(color: AppColors.danger.withOpacity(0.3),
+        BoxShadow(color: AppColors.danger.withValues(alpha: 0.3),
             blurRadius: 12),
       ],
     ),

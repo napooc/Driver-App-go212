@@ -11,7 +11,7 @@ import 'package:driver_app/features/auth/login_screen.dart';
 import 'package:driver_app/features/history/history_screen.dart';
 import 'package:driver_app/features/splash/splash_screen.dart';
 import 'package:driver_app/features/wallet/wallet_screen.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;

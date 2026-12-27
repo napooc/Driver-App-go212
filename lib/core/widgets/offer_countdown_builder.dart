@@ -1,5 +1,5 @@
 import 'package:driver_app/core/domain/offer_expiry_controller.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Thin presentation adapter connecting [OfferExpiryController] to Flutter's
 /// widget lifecycle and app foreground-resume notifications.

@@ -8,7 +8,7 @@ import 'package:driver_app/core/repositories/auth_repository.dart';
 import 'package:driver_app/core/state/driver_duty_coordinator.dart';
 import 'package:driver_app/features/auth/login_screen.dart';
 import 'package:driver_app/features/navigation/main_shell.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -101,8 +101,8 @@ class _SplashScreenState extends State<SplashScreen>
   void _goLogin() {
     if (!mounted) return;
     Navigator.of(context).pushReplacement(PageRouteBuilder(
-      pageBuilder: (_, __, ___) => const LoginScreen(),
-      transitionsBuilder: (_, a, __, c) => FadeTransition(opacity: a, child: c),
+      pageBuilder: (_, _, _) => const LoginScreen(),
+      transitionsBuilder: (_, a, _, c) => FadeTransition(opacity: a, child: c),
       transitionDuration: const Duration(milliseconds: 500),
     ));
   }
@@ -110,8 +110,8 @@ class _SplashScreenState extends State<SplashScreen>
   void _goHome() {
     if (!mounted) return;
     Navigator.of(context).pushReplacement(PageRouteBuilder(
-      pageBuilder: (_, __, ___) => const MainShell(),
-      transitionsBuilder: (_, a, __, c) => FadeTransition(opacity: a, child: c),
+      pageBuilder: (_, _, _) => const MainShell(),
+      transitionsBuilder: (_, a, _, c) => FadeTransition(opacity: a, child: c),
       transitionDuration: const Duration(milliseconds: 500),
     ));
   }
@@ -153,11 +153,11 @@ class _SplashScreenState extends State<SplashScreen>
             right: -size.width * 0.3,
             child: AnimatedBuilder(
               animation: _rotateCtrl,
-              builder: (_, __) => Transform.rotate(
+              builder: (_, _) => Transform.rotate(
                 angle: _rotateCtrl.value * 2 * math.pi,
                 child: CustomPaint(
                     painter: _ZellijePainter(
-                        color: Colors.white.withOpacity(0.05)),
+                        color: Colors.white.withValues(alpha: 0.05)),
                     size: Size(size.width * 0.9, size.width * 0.9)),
               ),
             ),
@@ -167,11 +167,11 @@ class _SplashScreenState extends State<SplashScreen>
             left: -size.width * 0.2,
             child: AnimatedBuilder(
               animation: _rotateCtrl,
-              builder: (_, __) => Transform.rotate(
+              builder: (_, _) => Transform.rotate(
                 angle: -_rotateCtrl.value * 2 * math.pi,
                 child: CustomPaint(
                     painter: _ZellijePainter(
-                        color: AppColors.gold.withOpacity(0.06)),
+                        color: AppColors.gold.withValues(alpha: 0.06)),
                     size: Size(size.width * 1.0, size.width * 1.0)),
               ),
             ),
@@ -192,12 +192,12 @@ class _SplashScreenState extends State<SplashScreen>
                       boxShadow: [
                         BoxShadow(
                             color: AppColors.primaryGlow
-                                .withOpacity(0.2 * _glowPulse.value),
+                                .withValues(alpha: 0.2 * _glowPulse.value),
                             blurRadius: 60,
                             spreadRadius: 20),
                         BoxShadow(
                             color:
-                                AppColors.gold.withOpacity(0.1 * _glowPulse.value),
+                                AppColors.gold.withValues(alpha: 0.1 * _glowPulse.value),
                             blurRadius: 40,
                             spreadRadius: 5),
                       ],
@@ -215,16 +215,16 @@ class _SplashScreenState extends State<SplashScreen>
                           color: Colors.white,
                           borderRadius: BorderRadius.circular(38),
                           border: Border.all(
-                              color: AppColors.gold.withOpacity(0.4),
+                              color: AppColors.gold.withValues(alpha: 0.4),
                               width: 2.5),
                           boxShadow: [
                             BoxShadow(
-                                color: Colors.black.withOpacity(0.3),
+                                color: Colors.black.withValues(alpha: 0.3),
                                 blurRadius: 25,
                                 offset: const Offset(0, 12)),
                             BoxShadow(
                                 color:
-                                    AppColors.primaryGlow.withOpacity(0.4),
+                                    AppColors.primaryGlow.withValues(alpha: 0.4),
                                 blurRadius: 20,
                                 spreadRadius: -5),
                           ],
@@ -252,10 +252,10 @@ class _SplashScreenState extends State<SplashScreen>
                             horizontal: 22, vertical: 11),
                         decoration: BoxDecoration(
                           border: Border.all(
-                              color: AppColors.gold.withOpacity(0.5),
+                              color: AppColors.gold.withValues(alpha: 0.5),
                               width: 1.5),
                           borderRadius: BorderRadius.circular(30),
-                          color: Colors.white.withOpacity(0.06),
+                          color: Colors.white.withValues(alpha: 0.06),
                         ),
                         child: Row(mainAxisSize: MainAxisSize.min, children: [
                           Container(
@@ -285,8 +285,8 @@ class _SplashScreenState extends State<SplashScreen>
                       height: 32,
                       child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          color: AppColors.gold.withOpacity(0.8),
-                          backgroundColor: Colors.white.withOpacity(0.1)),
+                          color: AppColors.gold.withValues(alpha: 0.8),
+                          backgroundColor: Colors.white.withValues(alpha: 0.1)),
                     ),
                   ]),
                 ),

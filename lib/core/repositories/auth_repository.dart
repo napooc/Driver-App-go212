@@ -20,12 +20,12 @@ class AuthRepository {
     MissionOfferCoordinator? offerCoordinator,
     VoidCallback? disconnectSocket,
     VoidCallback? clearGeocodingCache,
-    Future<String?> Function()? readFcmToken,
-    Future<void> Function()? deleteFcmDeviceToken,
-    Future<void> Function()? stopBackgroundWork,
-    Future<void> Function()? stopLocationTracking,
-    Future<void> Function()? clearLocalNotifications,
-    VoidCallback? clearPendingOffers,
+    this._readFcmToken,
+    this._deleteFcmDeviceToken,
+    this._stopBackgroundWork,
+    this._stopLocationTracking,
+    this._clearLocalNotifications,
+    this._clearPendingOffers,
     DateTime Function()? now,
   })  : _api = apiClient ?? DriverApiClient.instance,
         _storage = tokenStorage ?? AppStorage.tokens,
@@ -35,12 +35,6 @@ class AuthRepository {
             disconnectSocket ?? DriverSocketService.instance.disconnect,
         _clearGeocodingCache =
             clearGeocodingCache ?? GeocodingService.instance.clearCache,
-        _readFcmToken = readFcmToken,
-        _deleteFcmDeviceToken = deleteFcmDeviceToken,
-        _stopBackgroundWork = stopBackgroundWork,
-        _stopLocationTracking = stopLocationTracking,
-        _clearLocalNotifications = clearLocalNotifications,
-        _clearPendingOffers = clearPendingOffers,
         _now = now ?? DateTime.now;
 
   static final AuthRepository instance = AuthRepository();

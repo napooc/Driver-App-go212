@@ -5,7 +5,7 @@ import 'package:driver_app/features/dashboard/dashboard_screen.dart';
 import 'package:driver_app/features/history/history_screen.dart';
 import 'package:driver_app/features/profile/profile_screen.dart';
 import 'package:driver_app/features/wallet/wallet_screen.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 class MainShell extends StatefulWidget {
@@ -68,7 +68,7 @@ class _MainShellState extends State<MainShell>
           borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
           boxShadow: [
             BoxShadow(
-              color: AppColors.text.withOpacity(0.07),
+              color: AppColors.text.withValues(alpha: 0.07),
               blurRadius: 24,
               offset: const Offset(0, -4),
             ),
@@ -100,7 +100,7 @@ class _MainShellState extends State<MainShell>
                       boxShadow: isActive
                           ? [
                               BoxShadow(
-                                color: AppColors.primary.withOpacity(0.25),
+                                color: AppColors.primary.withValues(alpha: 0.25),
                                 blurRadius: 12,
                                 offset: const Offset(0, 4),
                               ),

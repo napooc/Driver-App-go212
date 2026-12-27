@@ -3,7 +3,7 @@ import 'package:driver_app/core/constants/app_colors.dart';
 import 'package:driver_app/core/repositories/auth_repository.dart';
 import 'package:driver_app/core/state/driver_duty_coordinator.dart';
 import 'package:driver_app/features/navigation/main_shell.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -81,8 +81,8 @@ class _LoginScreenState extends State<LoginScreen>
 
         if (!mounted) return;
         Navigator.of(context).pushReplacement(PageRouteBuilder(
-          pageBuilder: (_, __, ___) => const MainShell(),
-          transitionsBuilder: (_, a, __, c) =>
+          pageBuilder: (_, _, _) => const MainShell(),
+          transitionsBuilder: (_, a, _, c) =>
               FadeTransition(opacity: a, child: c),
           transitionDuration: const Duration(milliseconds: 500),
         ));
@@ -123,7 +123,7 @@ class _LoginScreenState extends State<LoginScreen>
             Positioned(
               top: -60, right: -60,
               child: CustomPaint(
-                painter: _ZelligePanelPainter(color: Colors.white.withOpacity(0.07)),
+                painter: _ZelligePanelPainter(color: Colors.white.withValues(alpha: 0.07)),
                 size: Size(size.width * 0.65, size.width * 0.65),
               ),
             ),
@@ -250,17 +250,17 @@ class _LoginScreenState extends State<LoginScreen>
                                     onPressed: _loading ? null : _login,
                                     style: ElevatedButton.styleFrom(
                                       backgroundColor: AppColors.primary,
-                                      disabledBackgroundColor: AppColors.primary.withOpacity(0.6),
+                                      disabledBackgroundColor: AppColors.primary.withValues(alpha: 0.6),
                                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
                                       elevation: 6,
-                                      shadowColor: AppColors.primary.withOpacity(0.4),
+                                      shadowColor: AppColors.primary.withValues(alpha: 0.4),
                                     ),
                                     child: _loading
                                         ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
                                         : Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                                             Text('Se connecter', style: GoogleFonts.outfit(fontSize: 17, fontWeight: FontWeight.w700, color: Colors.white)),
                                             const SizedBox(width: 10),
-                                            Container(width: 32, height: 32, decoration: BoxDecoration(color: Colors.white.withOpacity(0.2), borderRadius: BorderRadius.circular(10)),
+                                            Container(width: 32, height: 32, decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.2), borderRadius: BorderRadius.circular(10)),
                                               child: const Icon(Icons.arrow_forward_rounded, color: Colors.white, size: 18)),
                                           ]),
                                   ),
@@ -272,9 +272,9 @@ class _LoginScreenState extends State<LoginScreen>
                                   child: Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
                                     decoration: BoxDecoration(
-                                      color: AppColors.success.withOpacity(0.08),
+                                      color: AppColors.success.withValues(alpha: 0.08),
                                       borderRadius: BorderRadius.circular(20),
-                                      border: Border.all(color: AppColors.success.withOpacity(0.2)),
+                                      border: Border.all(color: AppColors.success.withValues(alpha: 0.2)),
                                     ),
                                     child: Row(mainAxisSize: MainAxisSize.min, children: [
                                       Container(width: 8, height: 8, decoration: const BoxDecoration(color: AppColors.success, shape: BoxShape.circle,

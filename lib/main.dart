@@ -17,7 +17,7 @@ import 'package:driver_app/features/missions/mission_tracking_screen.dart';
 import 'package:driver_app/features/splash/splash_screen.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -236,7 +236,7 @@ void _showGoEatModal(Map<String, dynamic> data) {
     opaque: false,
     barrierDismissible: false,
     barrierColor: Colors.black54,
-    pageBuilder: (_, __, ___) => _GoEatModalPage(
+    pageBuilder: (_, _, _) => _GoEatModalPage(
       data: data,
       onAccept: () {
         if (nav.canPop()) nav.pop();
@@ -247,7 +247,7 @@ void _showGoEatModal(Map<String, dynamic> data) {
         _doRejectGoEat(data);
       },
     ),
-    transitionsBuilder: (_, anim, __, child) => SlideTransition(
+    transitionsBuilder: (_, anim, _, child) => SlideTransition(
       position: Tween<Offset>(
         begin: const Offset(0, 1),
         end: Offset.zero,
@@ -314,7 +314,7 @@ void _showBookingModal(Map<String, dynamic> data) {
     opaque: false,
     barrierDismissible: false,
     barrierColor: Colors.black54,
-    pageBuilder: (_, __, ___) => _BookingModalPage(
+    pageBuilder: (_, _, _) => _BookingModalPage(
       data: data,
       onAccept: () {
         if (nav.canPop()) nav.pop();
@@ -325,7 +325,7 @@ void _showBookingModal(Map<String, dynamic> data) {
         _doReject(data);
       },
     ),
-    transitionsBuilder: (_, anim, __, child) => SlideTransition(
+    transitionsBuilder: (_, anim, _, child) => SlideTransition(
       position: Tween<Offset>(
         begin: const Offset(0, 1),
         end: Offset.zero,
@@ -382,12 +382,18 @@ Future<void> _doAccept(Map<String, dynamic> data) async {
 // ─────────────────────────────────────────────────────────────────────────────
 // PLATFORM HOOKS & MAIN
 // ─────────────────────────────────────────────────────────────────────────────
+// Keep deprecated getToken/deleteToken/onTokenRefresh in D1.5 to preserve
+// synchronous backend register-token / logout flows. Migrate to
+// register()/onRegistered/unregister() in a dedicated notification PR.
 Future<String?> _readFcmTokenSafe() async {
   try {
+    // ignore: deprecated_member_use
     String? token = await FirebaseMessaging.instance.getToken();
     if (token == null) {
+      // ignore: deprecated_member_use
       await FirebaseMessaging.instance.deleteToken();
       await Future<void>.delayed(const Duration(seconds: 2));
+      // ignore: deprecated_member_use
       token = await FirebaseMessaging.instance.getToken();
     }
     return token;
@@ -398,6 +404,7 @@ Future<String?> _readFcmTokenSafe() async {
 
 Future<void> _deleteFcmTokenSafe() async {
   try {
+    // ignore: deprecated_member_use
     await FirebaseMessaging.instance.deleteToken();
   } catch (_) {}
 }
@@ -523,6 +530,7 @@ void main() async {
   // Authenticated-only FCM registration (no anonymous pre-login writes).
   unawaited(AuthRepository.instance.registerCurrentFcmToken());
 
+  // ignore: deprecated_member_use
   FirebaseMessaging.instance.onTokenRefresh.listen(
     (_) => AuthRepository.instance.registerCurrentFcmToken(),
   );
@@ -715,7 +723,7 @@ class _BookingModalPageState extends State<_BookingModalPage>
                 ),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withOpacity(0.6),
+                    color: Colors.black.withValues(alpha: 0.6),
                     blurRadius: 40,
                     offset: const Offset(0, -8),
                   ),
@@ -730,7 +738,7 @@ class _BookingModalPageState extends State<_BookingModalPage>
                       width: 44,
                       height: 4,
                       decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.18),
+                        color: Colors.white.withValues(alpha: 0.18),
                         borderRadius: BorderRadius.circular(2),
                       ),
                     ),
@@ -771,7 +779,7 @@ class _BookingModalPageState extends State<_BookingModalPage>
                     Row(children: [
                       AnimatedBuilder(
                         animation: _pulseCtrl,
-                        builder: (_, __) => Container(
+                        builder: (_, _) => Container(
                           width: 60,
                           height: 60,
                           decoration: BoxDecoration(
@@ -781,8 +789,8 @@ class _BookingModalPageState extends State<_BookingModalPage>
                             ),
                             boxShadow: [
                               BoxShadow(
-                                color: const Color(0xFF00C07F).withOpacity(
-                                  0.25 + 0.25 * _pulseCtrl.value,
+                                color: const Color(0xFF00C07F).withValues(
+                                  alpha: 0.25 + 0.25 * _pulseCtrl.value,
                                 ),
                                 blurRadius: 18 + 14 * _pulseCtrl.value,
                                 spreadRadius: 2,
@@ -827,7 +835,7 @@ class _BookingModalPageState extends State<_BookingModalPage>
                         child: Stack(alignment: Alignment.center, children: [
                           CircularProgressIndicator(
                             value: countdown.progress,
-                            backgroundColor: Colors.white.withOpacity(0.08),
+                            backgroundColor: Colors.white.withValues(alpha: 0.08),
                             valueColor: AlwaysStoppedAnimation(
                               countdown.isUrgent
                                   ? const Color(0xFFFF3D3D)
@@ -868,7 +876,7 @@ class _BookingModalPageState extends State<_BookingModalPage>
                           borderRadius: BorderRadius.circular(14),
                           boxShadow: [
                             BoxShadow(
-                              color: const Color(0xFF00C07F).withOpacity(0.35),
+                              color: const Color(0xFF00C07F).withValues(alpha: 0.35),
                               blurRadius: 14,
                             ),
                           ],
@@ -904,10 +912,10 @@ class _BookingModalPageState extends State<_BookingModalPage>
                           child: Container(
                             height: 56,
                             decoration: BoxDecoration(
-                              color: Colors.white.withOpacity(0.07),
+                              color: Colors.white.withValues(alpha: 0.07),
                               borderRadius: BorderRadius.circular(18),
                               border: Border.all(
-                                color: Colors.white.withOpacity(0.12),
+                                color: Colors.white.withValues(alpha: 0.12),
                               ),
                             ),
                             alignment: Alignment.center,
@@ -937,7 +945,7 @@ class _BookingModalPageState extends State<_BookingModalPage>
                               boxShadow: [
                                 BoxShadow(
                                   color:
-                                      const Color(0xFF00C07F).withOpacity(0.45),
+                                      const Color(0xFF00C07F).withValues(alpha: 0.45),
                                   blurRadius: 18,
                                   offset: const Offset(0, 7),
                                 ),
@@ -980,9 +988,9 @@ class _BookingModalPageState extends State<_BookingModalPage>
   Widget _chip(IconData icon, String label) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
         decoration: BoxDecoration(
-          color: Colors.white.withOpacity(0.07),
+          color: Colors.white.withValues(alpha: 0.07),
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: Colors.white.withOpacity(0.1)),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
         ),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           Icon(icon, color: Colors.white54, size: 14),
@@ -1080,7 +1088,7 @@ class _GoEatModalPageState extends State<_GoEatModalPage>
                 ),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withOpacity(0.65),
+                    color: Colors.black.withValues(alpha: 0.65),
                     blurRadius: 40,
                     offset: const Offset(0, -8),
                   ),
@@ -1095,7 +1103,7 @@ class _GoEatModalPageState extends State<_GoEatModalPage>
                       width: 44,
                       height: 4,
                       decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.18),
+                        color: Colors.white.withValues(alpha: 0.18),
                         borderRadius: BorderRadius.circular(2),
                       ),
                     ),
@@ -1136,7 +1144,7 @@ class _GoEatModalPageState extends State<_GoEatModalPage>
                     Row(children: [
                       AnimatedBuilder(
                         animation: _pulseCtrl,
-                        builder: (_, __) => Container(
+                        builder: (_, _) => Container(
                           width: 60,
                           height: 60,
                           decoration: BoxDecoration(
@@ -1146,8 +1154,8 @@ class _GoEatModalPageState extends State<_GoEatModalPage>
                             ),
                             boxShadow: [
                               BoxShadow(
-                                color: orange.withOpacity(
-                                  0.25 + 0.25 * _pulseCtrl.value,
+                                color: orange.withValues(
+                                  alpha: 0.25 + 0.25 * _pulseCtrl.value,
                                 ),
                                 blurRadius: 18 + 14 * _pulseCtrl.value,
                                 spreadRadius: 2,
@@ -1192,7 +1200,7 @@ class _GoEatModalPageState extends State<_GoEatModalPage>
                         child: Stack(alignment: Alignment.center, children: [
                           CircularProgressIndicator(
                             value: countdown.progress,
-                            backgroundColor: Colors.white.withOpacity(0.08),
+                            backgroundColor: Colors.white.withValues(alpha: 0.08),
                             valueColor: AlwaysStoppedAnimation(
                               countdown.isUrgent
                                   ? const Color(0xFFFF3D3D)
@@ -1217,10 +1225,10 @@ class _GoEatModalPageState extends State<_GoEatModalPage>
                     Container(
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.06),
+                        color: Colors.white.withValues(alpha: 0.06),
                         borderRadius: BorderRadius.circular(16),
                         border:
-                            Border.all(color: Colors.white.withOpacity(0.1)),
+                            Border.all(color: Colors.white.withValues(alpha: 0.1)),
                       ),
                       child: Column(children: [
                         Row(children: [
@@ -1228,7 +1236,7 @@ class _GoEatModalPageState extends State<_GoEatModalPage>
                             width: 32,
                             height: 32,
                             decoration: BoxDecoration(
-                              color: orange.withOpacity(0.2),
+                              color: orange.withValues(alpha: 0.2),
                               borderRadius: BorderRadius.circular(10),
                             ),
                             child: const Icon(
@@ -1271,7 +1279,7 @@ class _GoEatModalPageState extends State<_GoEatModalPage>
                             width: 32,
                             height: 32,
                             decoration: BoxDecoration(
-                              color: orange.withOpacity(0.2),
+                              color: orange.withValues(alpha: 0.2),
                               borderRadius: BorderRadius.circular(10),
                             ),
                             child: const Icon(
@@ -1315,7 +1323,7 @@ class _GoEatModalPageState extends State<_GoEatModalPage>
                               width: 32,
                               height: 32,
                               decoration: BoxDecoration(
-                                color: orange.withOpacity(0.2),
+                                color: orange.withValues(alpha: 0.2),
                                 borderRadius: BorderRadius.circular(10),
                               ),
                               child: const Icon(
@@ -1361,12 +1369,12 @@ class _GoEatModalPageState extends State<_GoEatModalPage>
                           decoration: BoxDecoration(
                             gradient: LinearGradient(
                               colors: [
-                                deepOrange.withOpacity(0.3),
-                                orange.withOpacity(0.15),
+                                deepOrange.withValues(alpha: 0.3),
+                                orange.withValues(alpha: 0.15),
                               ],
                             ),
                             borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: orange.withOpacity(0.4)),
+                            border: Border.all(color: orange.withValues(alpha: 0.4)),
                           ),
                           child: Column(children: [
                             Text(
@@ -1397,10 +1405,10 @@ class _GoEatModalPageState extends State<_GoEatModalPage>
                           vertical: 12,
                         ),
                         decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.05),
+                          color: Colors.white.withValues(alpha: 0.05),
                           borderRadius: BorderRadius.circular(14),
                           border:
-                              Border.all(color: Colors.white.withOpacity(0.1)),
+                              Border.all(color: Colors.white.withValues(alpha: 0.1)),
                         ),
                         child: Column(children: [
                           Text(
@@ -1432,10 +1440,10 @@ class _GoEatModalPageState extends State<_GoEatModalPage>
                           child: Container(
                             height: 56,
                             decoration: BoxDecoration(
-                              color: Colors.white.withOpacity(0.07),
+                              color: Colors.white.withValues(alpha: 0.07),
                               borderRadius: BorderRadius.circular(18),
                               border: Border.all(
-                                color: Colors.white.withOpacity(0.12),
+                                color: Colors.white.withValues(alpha: 0.12),
                               ),
                             ),
                             alignment: Alignment.center,
@@ -1457,7 +1465,7 @@ class _GoEatModalPageState extends State<_GoEatModalPage>
                           onTap: countdown.accept,
                           child: AnimatedBuilder(
                             animation: _pulseCtrl,
-                            builder: (_, __) => Container(
+                            builder: (_, _) => Container(
                               height: 56,
                               decoration: BoxDecoration(
                                 gradient: const LinearGradient(
@@ -1466,8 +1474,8 @@ class _GoEatModalPageState extends State<_GoEatModalPage>
                                 borderRadius: BorderRadius.circular(18),
                                 boxShadow: [
                                   BoxShadow(
-                                    color: orange.withOpacity(
-                                      0.45 + 0.15 * _pulseCtrl.value,
+                                    color: orange.withValues(
+                                      alpha: 0.45 + 0.15 * _pulseCtrl.value,
                                     ),
                                     blurRadius: 18 + 8 * _pulseCtrl.value,
                                     offset: const Offset(0, 7),
