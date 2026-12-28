@@ -1,10 +1,12 @@
-# Copy to android/key.properties (NEVER commit key.properties or *.jks/*.keystore).
-# Alternatively set environment variables:
-#   GO212_KEYSTORE_PATH
-#   GO212_KEYSTORE_PASSWORD
-#   GO212_KEY_ALIAS
-#   GO212_KEY_PASSWORD
-storeFile=/absolute/path/to/go212-driver-upload.jks
+# Copy to android/key.properties (NEVER commit key.properties or private keystores).
+# Use forward slashes (/) on Windows for Java .properties compatibility.
+#
+# Supported signing sources in android/app/build.gradle (priority order):
+#   1. Local android/key.properties
+#   2. GO212_KEYSTORE_PATH / GO212_KEYSTORE_PASSWORD / GO212_KEY_ALIAS / GO212_KEY_PASSWORD
+#   3. Codemagic CI/CD: CM_KEYSTORE_PATH / CM_KEYSTORE_PASSWORD / CM_KEY_ALIAS / CM_KEY_PASSWORD
+#
+storeFile=C:/Users/HP/GO212-Secure/Android/DriverApp/go212-driver-upload.jks
 storePassword=REPLACE_WITH_KEYSTORE_PASSWORD
-keyAlias=upload
+keyAlias=go212-driver-upload
 keyPassword=REPLACE_WITH_KEY_PASSWORD

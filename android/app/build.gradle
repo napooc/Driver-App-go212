@@ -24,16 +24,40 @@ if (flutterVersionName == null) {
 }
 
 // ── Fail-closed release signing (NEVER falls back to debug signing) ─────────
+// Supported sources (in priority order):
+//   1. Local android/key.properties (never committed)
+//   2. GO212_KEYSTORE_* environment variables
+//   3. Codemagic CI/CD CM_KEYSTORE_* environment variables
 def keystoreProperties = new Properties()
 def keystorePropertiesFile = rootProject.file('key.properties')
 if (keystorePropertiesFile.exists()) {
     keystorePropertiesFile.withInputStream { keystoreProperties.load(it) }
 }
 
-def releaseStoreFilePath = (keystoreProperties.getProperty('storeFile') ?: System.getenv('GO212_KEYSTORE_PATH') ?: '').trim()
-def releaseStorePassword = (keystoreProperties.getProperty('storePassword') ?: System.getenv('GO212_KEYSTORE_PASSWORD') ?: '').trim()
-def releaseKeyAlias = (keystoreProperties.getProperty('keyAlias') ?: System.getenv('GO212_KEY_ALIAS') ?: '').trim()
-def releaseKeyPassword = (keystoreProperties.getProperty('keyPassword') ?: System.getenv('GO212_KEY_PASSWORD') ?: '').trim()
+def releaseStoreFilePath = (
+    keystoreProperties.getProperty('storeFile')
+    ?: System.getenv('GO212_KEYSTORE_PATH')
+    ?: System.getenv('CM_KEYSTORE_PATH')
+    ?: ''
+).trim()
+def releaseStorePassword = (
+    keystoreProperties.getProperty('storePassword')
+    ?: System.getenv('GO212_KEYSTORE_PASSWORD')
+    ?: System.getenv('CM_KEYSTORE_PASSWORD')
+    ?: ''
+).trim()
+def releaseKeyAlias = (
+    keystoreProperties.getProperty('keyAlias')
+    ?: System.getenv('GO212_KEY_ALIAS')
+    ?: System.getenv('CM_KEY_ALIAS')
+    ?: ''
+).trim()
+def releaseKeyPassword = (
+    keystoreProperties.getProperty('keyPassword')
+    ?: System.getenv('GO212_KEY_PASSWORD')
+    ?: System.getenv('CM_KEY_PASSWORD')
+    ?: ''
+).trim()
 def hasReleaseSigning = releaseStoreFilePath && releaseStorePassword && releaseKeyAlias && releaseKeyPassword && file(releaseStoreFilePath).exists()
 
 android {
@@ -103,9 +127,9 @@ gradle.taskGraph.whenReady { taskGraph ->
     if (requestsRelease && !hasReleaseSigning) {
         throw new GradleException(
             'Release signing is not configured. Create android/key.properties ' +
-            '(see android/key.properties.example) or set GO212_KEYSTORE_PATH, ' +
-            'GO212_KEYSTORE_PASSWORD, GO212_KEY_ALIAS, and GO212_KEY_PASSWORD. ' +
-            'Debug signing is forbidden for release builds.'
+            '(see android/key.properties.example), set GO212_KEYSTORE_* env vars, ' +
+            'or configure Codemagic CM_KEYSTORE_* env vars. ' +
+            'Debug signing is strictly forbidden for release builds.'
         )
     }
 }

@@ -49,5 +49,12 @@ app.*.map.json
 
 # Release signing credentials (never commit)
 android/key.properties
+**/key.properties
 *.jks
 *.keystore
+*.p12
+*.pfx
+*.pem
+*.pk8
+*signing*.properties
+*keystore*pass*
