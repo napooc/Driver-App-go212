@@ -7,9 +7,47 @@
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:1011149842663:android:c02cb31957580e5b785a42",
+        "mobilesdk_app_id": "1:1011149842663:android:22df50a07fcaedc4785a42",
         "android_client_info": {
           "package_name": "com.go212.drivera"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBu6cf_9EghpzoY3D1qTuo6T-UdYwber9o"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1011149842663:android:c02cb31957580e5b785a42",
+        "android_client_info": {
+          "package_name": "com.go212.go212"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBu6cf_9EghpzoY3D1qTuo6T-UdYwber9o"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1011149842663:android:8c9e794dfd5babb0785a42",
+        "android_client_info": {
+          "package_name": "com.go212.vendor_app"
         }
       },
       "oauth_client": [],
